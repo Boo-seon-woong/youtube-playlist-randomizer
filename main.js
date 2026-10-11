@@ -5,7 +5,7 @@ const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
 const { hasHangul, buildLyricQueries, resolveLyricCandidate, findLyricsCandidates, searchAllLyrics, lyricFailureCount, parseLrc, parsePlainLyrics } = require('./lyrics-search');
-const { LyricsStore, localListIds } = require('./lyrics-store');
+const { LyricsStore, localListIds, addedLists } = require('./lyrics-store');
 const { SyncEngine } = require('./lyrics-sync');
 const asrRunner = require('./asr');
 const { evenTimes } = require('./lyrics-align');
@@ -2498,7 +2498,9 @@ app.whenReady().then(async () => {
   loadLyricsPresets();
   // 가사 저장소(게스트 로컬 재생목록 곡만) + 자동 싱크(음성 인식 실행 파일·모델이 있을 때만)
   lyricsStore = new LyricsStore(path.join(app.getPath('userData'), 'lyrics-store'));
-  lyricsStore.load(localListIds(loadPlaylists()));
+  const savedLists = loadPlaylists();
+  lyricsStore.load(localListIds(savedLists));
+  lyricsStore.setAddedLists(addedLists(savedLists)); // 내 편집으로 더한 곡도 가사 저장 대상
   asrReady = asrRunner.available();
   syncEngine.enabled = lyricsSettings.autoSync;
   pruneMtCache();
@@ -2546,7 +2548,10 @@ app.whenReady().then(async () => {
   ipcMain.handle('playlists:load', () => loadPlaylists());
   ipcMain.handle('playlists:save', (_event, playlists) => {
     savePlaylists(playlists);
-    if (lyricsStore) lyricsStore.setLocalLists(localListIds(playlists)); // 지운 재생목록의 곡 가사는 정리된다
+    if (lyricsStore) {
+      lyricsStore.setLocalLists(localListIds(playlists)); // 지운 재생목록의 곡 가사는 정리된다
+      lyricsStore.setAddedLists(addedLists(playlists)); // 내 편집으로 더한 곡도 가사 저장 대상
+    }
   });
   // 디자인 설정: 렌더러 localStorage는 서버 포트가 매번 바뀌어(오리진 변경) 유지되지 않으므로 파일로 저장
   ipcMain.handle('settings:load', () => {

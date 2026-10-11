@@ -735,6 +735,52 @@ body.add-hidden #add-form {
   border-color: var(--text);
 }
 
+#browse-actions #browse-reset {
+  background: transparent;
+  color: var(--text-sub);
+  font-weight: 400;
+  padding: 9px 12px;
+}
+
+#browse-actions #browse-reset:hover {
+  color: var(--text);
+}
+
+/* 곡 행의 '이 재생목록에서 빼기'(내 편집) — 마우스를 올렸을 때만 */
+#browse-list .pl-icon {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-sub);
+  cursor: pointer;
+}
+
+#browse-list li:hover .pl-icon {
+  display: flex;
+}
+
+#browse-list .pl-icon:hover {
+  color: var(--text);
+  background: var(--panel-active);
+}
+
+#browse-list .pl-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.q-badge.added {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
 #browse-actions svg {
   width: 14px;
   height: 14px;

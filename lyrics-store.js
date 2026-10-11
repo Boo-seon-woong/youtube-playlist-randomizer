@@ -116,6 +116,16 @@ class LyricsStore {
     this.scheduleGc();
   }
 
+  setAddedLists(map) {
+    let changed = false;
+    for (const [listId, ids] of Object.entries(map || {})) {
+      if (JSON.stringify(this.index.lists[listId] || []) === JSON.stringify(ids)) continue;
+      this.index.lists[listId] = ids;
+      changed = true;
+    }
+    if (changed) this.writeIndex();
+  }
+
   scheduleGc() {
     clearTimeout(this.gcTimer);
     this.gcTimer = setTimeout(() => this.gc(), 3000);
@@ -147,10 +157,28 @@ function localListIds(items) {
     for (const it of arr || []) {
       if (!it || typeof it !== 'object') continue;
       if (it.type === 'folder') walk(it.items);
-      else if (it.listId) out.push(String(it.listId));
+      else if (it.listId) {
+        out.push(String(it.listId));
+        if (it.edits && Array.isArray(it.edits.added) && it.edits.added.length) out.push(`${it.listId}#added`);
+      }
     }
   })(items);
   return out;
 }
 
-module.exports = { LyricsStore, localListIds };
+// 내 편집(미러)으로 더한 곡도 로컬 재생목록 곡이다 — '<listId>#added' 가상 목록으로 색인에 둔다(수집으로는 안 들어온다)
+function addedLists(items) {
+  const out = {};
+  (function walk(arr) {
+    for (const it of arr || []) {
+      if (!it || typeof it !== 'object') continue;
+      if (it.type === 'folder') walk(it.items);
+      else if (it.listId && it.edits && Array.isArray(it.edits.added) && it.edits.added.length) {
+        out[`${it.listId}#added`] = it.edits.added.map((a) => String(a && a.id || '')).filter(Boolean);
+      }
+    }
+  })(items);
+  return out;
+}
+
+module.exports = { LyricsStore, localListIds, addedLists };
