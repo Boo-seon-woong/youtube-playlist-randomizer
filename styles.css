@@ -1281,6 +1281,13 @@ body.add-hidden #add-form {
   white-space: nowrap;
 }
 
+/* 현재 곡 제목·가수는 드래그로 선택해 복사할 수 있게 (앱 전체는 user-select: none) */
+#np-title,
+#np-artist {
+  user-select: text;
+  cursor: text;
+}
+
 #np-sub {
   display: flex;
   align-items: center;
