@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>analysis</title>
+<style>html, body { margin: 0; background: #000; } iframe { border: 0; width: 320px; height: 180px; }</style>
+</head>
+<body>
+<script>
+  // 미리 듣기 전용 숨은 창(main의 analysisWindow — 창 단위 음소거)에 자동 싱크용 분석 임베드를 띄운다.
+  // 임베드는 HTTP 리퍼러가 있어야 하므로(오류 153) 앱 내장 서버에서 이 페이지를 연다.
+  const q = new URLSearchParams(location.search);
+  const id = q.get('v') || '';
+  const from = Math.max(0, Math.floor(Number(q.get('start')) || 0));
+  const f = document.createElement('iframe');
+  f.allow = 'autoplay';
+  f.src = `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&controls=0&disablekb=1&fs=0&iv_load_policy=3&rel=0&playsinline=1${from ? `&start=${from}` : ''}&ymp=analysis`;
+  document.body.append(f);
+</script>
+</body>
+</html>

@@ -835,8 +835,8 @@ function deleteCurrentLyrics() {
 }
 
 // ── 미리 듣기(분석 관리자) ──
-// 숨은 임베드(renderer #analysis-frame, URL에 ymp=analysis)로 곡을 약 5.5~6배속으로 재생하며 소리를 받는다
-// (analysis-capture.js — 음높이 보존 끔 → 원래 시간축 16kHz). 지금 곡(싱크 미완)을 먼저, 그다음 미리 찾은 다음 곡.
+// 숨은 임베드(미리 듣기 전용 숨은 창 analysisWindow의 analysis.html, URL에 ymp=analysis)로 곡을 약 5.5~6배속으로 재생하며
+// 소리를 받는다(analysis-capture.js — 음높이 보존 끔 → 원래 시간축 16kHz). 지금 곡(싱크 미완)을 먼저, 그다음 미리 찾은 다음 곡.
 // 곡 길이의 약 1/5에 소리를 다 받으므로, 지금 곡은 재생보다 훨씬 앞서 정밀 싱크가 끝나고 다음 곡은 시작 전에 끝난다.
 // 임베드가 막힌 곡(오류 150 등)은 실패로 표시하고 예전처럼 재생 중 실시간 받기로 한다.
 const ANALYSIS_CODE = fs.readFileSync(path.join(__dirname, 'analysis-capture.js'), 'utf8');
@@ -860,10 +860,34 @@ function requestAnalysis(vid, priority) {
   startNextAnalysis();
 }
 
+// 미리 듣기 전용 숨은 창 — 만들자마자 창 단위로 음소거(setAudioMuted)한다. 분석 임베드는 뜨자마자 유튜브 자체 음량(앱 볼륨
+// 무시)으로 1배속 자동 재생을 시작하고, 소리 받기 코드(analysis-capture.js)를 심기 전까지 그 소리가 스피커로 나갔다 —
+// "볼륨과 무관하게 소리가 100으로 튄다"(사용자 신고, 2026-10-11; 실측: 주입 전 paused=false·muted=false·volume 0.496).
+// 창 단위 음소거는 페이지가 무엇을 하든 스피커 출력만 막고, Web Audio로 받는 소리는 그대로다(실측: 음소거 중 5초에 53조각).
+let analysisWindow = null;
+
+function loadAnalysisFrame(vid, startSec) {
+  if (!vid) {
+    if (analysisWindow && !analysisWindow.isDestroyed()) analysisWindow.destroy();
+    analysisWindow = null;
+    return;
+  }
+  if (!analysisWindow || analysisWindow.isDestroyed()) {
+    analysisWindow = new BrowserWindow({
+      show: false, width: 320, height: 180, skipTaskbar: true, focusable: false,
+      webPreferences: { backgroundThrottling: false },
+    });
+    analysisWindow.webContents.setAudioMuted(true); // 첫 탐색 전에 — 이후 탐색에도 유지된다
+    const win = analysisWindow;
+    win.on('closed', () => { if (analysisWindow === win) analysisWindow = null; });
+  }
+  analysisWindow.loadURL(`http://127.0.0.1:${lyricsServerPort}/analysis.html?v=${encodeURIComponent(vid)}&start=${Math.max(0, Math.floor(startSec) || 0)}`).catch(() => {});
+}
+
 function findAnalysisFrame(vid) {
-  if (!mainWindow || mainWindow.isDestroyed()) return null;
+  if (!analysisWindow || analysisWindow.isDestroyed()) return null;
   try {
-    return mainWindow.webContents.mainFrame.framesInSubtree.find((f) => typeof f.url === 'string' && f.url.includes('ymp=analysis') && f.url.includes(`/embed/${vid}`)) || null;
+    return analysisWindow.webContents.mainFrame.framesInSubtree.find((f) => typeof f.url === 'string' && f.url.includes('ymp=analysis') && f.url.includes(`/embed/${vid}`)) || null;
   } catch { return null; }
 }
 
@@ -878,7 +902,7 @@ function startNextAnalysis() {
   // 이미 들은 데까지(저장본의 확정 지점) 건너뛰어 받는다 — 예전엔 끝 몇 초만 남은 곡도 처음부터 다시 받았다
   const ev = syncEngine.videos.get(vid);
   const startSec = ev && ev.at > 5000 ? Math.floor(ev.at / 1000) - 2 : 0;
-  mainWindow.webContents.send('analysis:load', vid, startSec);
+  loadAnalysisFrame(vid, startSec);
   clearInterval(analysis.timer);
   analysis.timer = setInterval(pollAnalysis, 1000);
   updateCapture();
@@ -890,7 +914,7 @@ function finishAnalysis(ok) {
   analysis.timer = null;
   if (vid) (ok ? analysis.done : analysis.failed).add(vid);
   analysis.vid = '';
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('analysis:load', null);
+  loadAnalysisFrame(null);
   updateCapture();
   setTimeout(startNextAnalysis, 500);
 }
@@ -1684,6 +1708,9 @@ function showLyricsWindow() {
       webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
     });
     lyricsWindow.setAlwaysOnTop(lyricsSettings.alwaysOnTop, LYRICS_TOP_LEVEL);
+    // 가사 창은 소리를 낼 일이 없다 — 미러 영상(coverMode 'video')은 유튜브 API의 mute()에만 기대고 볼륨 가드도 없으므로
+    // 창 단위로 막아 둔다(유튜브가 곡 전환 때 음소거를 풀어도 스피커로 나가지 않게)
+    lyricsWindow.webContents.setAudioMuted(true);
     lyricsWindow.on('move', () => {
       setLyricsDragging(true);
       clearTimeout(lyricsDragTimer);
@@ -2474,6 +2501,7 @@ function createWindow(port) {
   win.on('closed', () => {
     if (lyricsWindow && !lyricsWindow.isDestroyed()) lyricsWindow.close();
     if (lyricsSettingsWindow && !lyricsSettingsWindow.isDestroyed()) lyricsSettingsWindow.close();
+    loadAnalysisFrame(null); // 숨은 창이 남으면 window-all-closed가 오지 않아 앱이 끝나지 않는다
     mainWindow = null;
   });
 }
@@ -2514,8 +2542,9 @@ app.whenReady().then(async () => {
     { urls: AD_URL_PATTERNS },
     (details, callback) => callback({
       cancel: adBlockEnabled
-        && !!mainWindow && !mainWindow.isDestroyed()
-        && details.webContentsId === mainWindow.webContents.id,
+        && ((!!mainWindow && !mainWindow.isDestroyed() && details.webContentsId === mainWindow.webContents.id)
+          // 미리 듣기 창(예전엔 메인 창 안 iframe이라 같이 막혔다)
+          || (!!analysisWindow && !analysisWindow.isDestroyed() && details.webContentsId === analysisWindow.webContents.id)),
     })
   );
 
@@ -2755,6 +2784,9 @@ app.whenReady().then(async () => {
   app.on('web-contents-created', (_event, wc) => {
     if (wc.getType() !== 'webview') return;
     webviewWC = wc;
+    // 오디오 게이트는 닫힌 채로 시작 — 렌더러는 새로 만든 웹뷰가 붙기 전에 setAudioMuted(true)를 불러 실패(무시)하고 있었다.
+    // 소리는 주입 스크립트가 '음악 재생 중'을 알려 올 때 렌더러가 연다(fallbackAdGate).
+    wc.setAudioMuted(true);
     adNetPruneFor(wc); // 첫 유튜브 탐색 전에 걸어 둔다 — 렌더러는 fallback:prepare로 끝나기를 기다린 뒤 곡을 연다
     const wcId = wc.id;
     wc.once('destroyed', () => adNetPruneReady.delete(wcId));
