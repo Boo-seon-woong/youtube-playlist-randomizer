@@ -208,7 +208,7 @@ function ensureMiniVideo() {
   mini = new YT.Player('lyrics-video', {
     width: '100%',
     height: '100%',
-    playerVars: { controls: 0, disablekb: 1, fs: 0, rel: 0, mute: 1, playsinline: 1, iv_load_policy: 3, modestbranding: 1, origin: location.origin },
+    playerVars: { controls: 0, disablekb: 1, fs: 0, rel: 0, mute: 1, playsinline: 1, iv_load_policy: 3, cc_load_policy: 0, modestbranding: 1, origin: location.origin },
     events: {
       onReady: () => {
         miniReady = true;
@@ -561,6 +561,30 @@ for (const handle of [coverBox, gripEl, trackRow]) {
   handle.addEventListener('pointercancel', endDrag);
 }
 window.addEventListener('blur', endDrag);
+
+// 창 크기 조절: 테두리 손잡이를 누르는 동안 main이 커서를 따라 창 크기를 바꾼다(프레임 없는 투명 창이라 OS 테두리가 없다)
+let resizingWindow = false;
+const endResize = () => {
+  if (!resizingWindow) return;
+  resizingWindow = false;
+  draggingWindow = false;
+  window.lyricsOverlay.resize('');
+  if (hitCount === 0) sendHit(false);
+};
+for (const handle of document.querySelectorAll('.rz')) {
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    try { handle.setPointerCapture(e.pointerId); } catch {}
+    resizingWindow = true;
+    draggingWindow = true; // 히트 상태 유지(커서가 창 밖으로 나가도 놓지 않는다)
+    sendHit(true);
+    window.lyricsOverlay.resize(handle.dataset.edge);
+  });
+  handle.addEventListener('pointerup', endResize);
+  handle.addEventListener('pointercancel', endResize);
+}
+window.addEventListener('blur', endResize);
 
 // 3) 메인 앱 테마 색 적용 (재생바·볼륨 슬라이더·컨트롤 hover)
 const applyAppTheme = (theme) => {

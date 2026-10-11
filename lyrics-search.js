@@ -5,7 +5,7 @@ const http = require('http');
 const ALSong_ENC_DATA = '8456ec35caba5c981e705b0c5d76e4593e020ae5e3d469c75d1c6714b6b1244c0732f1f19cc32ee5123ef7de574fc8bc6d3b6bd38dd3c097f5a4a1aa1b438fea0e413baf8136d2d7d02bfcdcb2da4990df2f28675a3bd621f8234afa84fb4ee9caa8f853a5b06f884ea086fd3ed3b4c6e14f1efac5a4edbf6f6cb475445390b0';
 // main.js의 UA와 같은 값 (모듈이 main을 거꾸로 require할 수 없어 따로 둔다)
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
-const { extractDescriptionLyrics, scriptOf, fetchBugsCandidates, fetchUtatenCandidates, fetchGeniusCandidates, identifySong, fetchWebLyricsCandidates } = require('./lyrics-sources');
+const { extractDescriptionLyrics, extractDescriptionTimeline, scriptOf, fetchBugsCandidates, fetchUtatenCandidates, fetchGeniusCandidates, identifySong, fetchWebLyricsCandidates } = require('./lyrics-sources');
 
 function xmlEscape(value) {
   return String(value)
@@ -847,6 +847,14 @@ async function findLyricsCandidates(title, artist, targetDuration, opts = {}) {
   let card = await withTimeout(opts.musicInfo, 1500); // 카드는 보통 0.2~0.4초 — 늦으면 영상 제목만으로 간다
   if (!card || !card.title) card = cardFromDescription(await withTimeout(opts.description, 300)) || card;
   let queries = card && card.title ? mergeQueries(buildCardQueries(card), videoQueries) : videoQueries;
+  // 설명란 타임라인(모음 영상의 트랙리스트) — 적힌 시각이 곧 싱크다. 다른 출처·자동 싱크 없이 바로 쓴다
+  if (!opts.textOnly) {
+    const timeline = extractDescriptionTimeline(await withTimeout(opts.description, 1500));
+    if (timeline) {
+      const best = { ...lyricCandidate('desc', { id: opts.videoId || '', title: (card && card.title) || title, artist: (card && card.artist) || artist, lines: timeline.lines }), timeline: true, origin: 'timeline', sync: { kind: 'timeline' } };
+      return { best, alternatives: [], extras: null };
+    }
+  }
   // 1단계 — 곡 정보 확인(iTunes): 원어 곡명·가수("ポッペンキュート / 東京真中")를 찾아 모든 출처의 검색어 앞쪽에 넣는다
   const identities = (await withTimeout(identifySong(queries, targetDuration), 1500)) || [];
   for (const id of identities) {

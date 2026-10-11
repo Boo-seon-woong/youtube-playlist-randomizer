@@ -118,6 +118,47 @@ function extractDescriptionLyrics(desc, hint = {}) {
   return { lines: toLines(best.lines), lang: best.lang, marked: best.marked, score: best.score };
 }
 
+// ── 설명란 타임라인(트랙리스트) ──
+// 긴 모음 영상(클래식 모음·STUDY WITH MIKU 등)은 설명란에 "0:28:18 곡명" / "1. 『곡명』 가수 03:22" / "(01:10) 곡명" 꼴의 트랙
+// 리스트를 적는다. 시각이 이미 적혀 있으니 그대로 싱크 가사로 쓴다(예전엔 텍스트 가사로 보고 같은 간격 대략 싱크 → 소리로
+// 자동 싱크를 돌렸다 — 3시간 영상이면 창 수백 개를 인식하고도 노래 가사가 아니라 맞지도 않았다, 사용자 지적).
+// "French Suite No. 5 in G Major, BWV 816:" 처럼 콜론으로 끝나는 머리줄 바로 뒤의 "I. Allemande" 줄들에는 머리줄을 붙인다.
+const TS = '((?:\\d{1,2}:)?\\d{1,2}:\\d{2})';
+const TS_HEAD_RE = new RegExp(`^[\\s•・·\\-–—*▶►]*(?:\\d{1,3}[.)]\\s*)?[(\\[【]?${TS}[)\\]】]?(?:\\s*[-–—|:.]\\s*|\\s+)(.+)$`);
+const TS_TAIL_RE = new RegExp(`^(.+?)(?:\\s*[-–—|]\\s*|\\s+)[(\\[【]?${TS}[)\\]】]?$`);
+const tsMs = (s) => s.split(':').reduce((n, x) => n * 60 + Number(x), 0) * 1000;
+
+function extractDescriptionTimeline(desc) {
+  const raw = String(desc || '').split(/\r?\n/).map((l) => l.trim());
+  const out = [];
+  let heading = '';
+  let headingOpen = false; // 머리줄 바로 뒤로 이어지는 타임스탬프 줄에만 붙인다
+  for (let i = 0; i < raw.length; i += 1) {
+    const line = raw[i];
+    const m = line.match(TS_HEAD_RE) || line.match(TS_TAIL_RE);
+    if (!m) {
+      const next = raw[i + 1] || '';
+      headingOpen = /[:：]$/.test(line) && !/https?:/.test(line) && (TS_HEAD_RE.test(next) || TS_TAIL_RE.test(next));
+      heading = headingOpen ? line.replace(/\s*[:：]$/, '') : '';
+      continue;
+    }
+    const [ts, text] = TS_HEAD_RE.test(line) ? [m[1], m[2]] : [m[2], m[1]];
+    let title = text.replace(/\s+/g, ' ').trim();
+    if (!title || /https?:\/\//.test(title)) continue;
+    if (headingOpen && heading) {
+      if (/[:：]/.test(title)) { headingOpen = false; heading = ''; } else title = `${heading}: ${title}`;
+    }
+    out.push({ time: tsMs(ts), text: title });
+  }
+  if (out.length < 3) return null;
+  // 트랙리스트답게: 시각이 대체로 늘어나고, 5분을 넘는 시각까지 있어야 한다(한 곡 영상의 "0:45 후렴" 같은 메모 제외)
+  let rising = 0;
+  for (let i = 1; i < out.length; i += 1) if (out[i].time > out[i - 1].time) rising += 1;
+  if (rising < (out.length - 1) * 0.8 || out[out.length - 1].time < 300000) return null;
+  const lines = out.filter((l, i) => i === 0 || l.time > out[i - 1].time).sort((a, b) => a.time - b.time);
+  return { lines };
+}
+
 // ── Bugs (한국) ──
 async function bugsSearch(q) {
   const html = await fetchText(`https://music.bugs.co.kr/search/track?q=${encodeURIComponent(q)}`);
@@ -424,6 +465,7 @@ module.exports = {
   fetchWebLyricsCandidates,
   nameMatches,
   extractDescriptionLyrics,
+  extractDescriptionTimeline,
   scriptOf,
   fetchBugsCandidates,
   fetchUtatenCandidates,

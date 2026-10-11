@@ -4,6 +4,8 @@ let pendingPlay = null; // 플레이어 준비 전에 들어온 재생 요청
 let playlists = [];
 let activeListId = null;
 let activePlaylistName = ''; // 추천 패널 표시용
+let activeSources = []; // 지금 대기열을 만든 재생목록들(폴더 재생이면 여럿)
+let activeFolder = null; // 폴더 재생 중이면 그 폴더
 let editingItem = null; // 사이드바에서 이름/링크 수정 중인 항목
 let dragItem = null; // 드래그 중인 사이드바 항목 (재생목록 또는 폴더)
 
@@ -124,7 +126,7 @@ window.onYouTubeIframeAPIReady = () => {
     // controls=0: 유튜브 컨트롤 바·상단 제목줄('More videos'·YouTube 로고 포함)을 아예 띄우지 않는다.
     //   앱 전용 재생바로 재생 지점을 옮길 때마다 유튜브 UI가 나타나는 것을 막기 위함이며,
     //   중앙 플레이어는 마우스 상호작용도 차단해 두었으므로 그 컨트롤은 어차피 쓸 수 없다.
-    playerVars: { rel: 0, fs: 0, controls: 0, disablekb: 1, iv_load_policy: 3, modestbranding: 1 },
+    playerVars: { rel: 0, fs: 0, controls: 0, disablekb: 1, iv_load_policy: 3, cc_load_policy: 0, modestbranding: 1 },
     events: {
       onReady: async () => {
         // 첫 곡을 틀기 전에 임베드 프레임에 오디오 가드(볼륨 상한)가 심겼는지 확인한다 —
@@ -136,7 +138,7 @@ window.onYouTubeIframeAPIReady = () => {
         if (pendingPlay) {
           const p = pendingPlay;
           pendingPlay = null;
-          playPlaylist(p.listId, p.shuffle, p.preset);
+          playSources(p.listIds, p.shuffle, p.preset, p.info);
         }
         if (pendingQueuePlay) {
           pendingQueuePlay = false;
@@ -514,6 +516,9 @@ function onFallbackReady(e) {
   fallbackView.insertCSS(`
     #masthead-container, #secondary, #below, ytd-comments, tp-yt-app-drawer { display: none !important; }
     .ytp-fullscreen-button { display: none !important; } /* 전체화면은 앱 버튼(몰입 모드)으로만 */
+    .ytp-caption-window-container, .caption-window { display: none !important; } /* 유튜브 자막 — 가사는 앱이 보여 준다 */
+    /* 영상 위 채널 오버레이(구독 워터마크·"앨범 다운로드" 같은 제안 칩·카드·끝 화면) — 임베드와 같게. 광고 요소가 아니다 */
+    .ytp-watermark, .iv-branding, .ytp-suggested-action, .ytp-cards-teaser, .ytp-cards-button, .ytp-ce-element { display: none !important; }
     /* 플레이어를 웹뷰 뷰포트 전체에 고정 — 페이지 배치 크기 때문에 몰입(전체화면) 시
        화면을 꽉 채우지 못하는 문제 해결. 크기 재계산은 주입 스크립트의 resize 디스패치가 유도 */
     #movie_player { position: fixed !important; top: 0 !important; left: 0 !important;
@@ -764,16 +769,33 @@ setInterval(() => {
 }, 250);
 
 // preset: 곡 구성 화면에서 넘어온 경우 — items(이미 받아둔 전곡, 있으면 재수집 생략), startId(이 곡부터)
-async function playPlaylist(listId, shuffle, preset = {}) {
+function playPlaylist(listId, shuffle, preset = {}) {
+  const ref = allPlaylistRefs().find((p) => p.listId === listId)
+    || accountPlaylists.find((p) => p.listId === listId);
+  return playSources([listId], shuffle, preset, { activeId: listId, name: (ref && ref.name) || '' });
+}
+
+// 폴더 재생 — 폴더 안(하위 폴더까지)의 재생목록 전부를 한 대기열로. 셔플이면 전체를 섞는다.
+function playFolder(folder, shuffle) {
+  const listIds = [...new Set(allPlaylistRefs(folder.items).map((p) => p.listId).filter(Boolean))];
+  if (!listIds.length) {
+    showToast('폴더에 재생목록이 없습니다');
+    return;
+  }
+  return playSources(listIds, shuffle, {}, { activeId: null, name: folder.name, folder });
+}
+
+// info: { activeId(단일 재생목록이면 그 id), name(추천 패널 표시용), folder(폴더 재생이면 그 폴더) }
+async function playSources(listIds, shuffle, preset, info) {
   if (!playerReady) {
-    pendingPlay = { listId, shuffle, preset };
+    pendingPlay = { listIds, shuffle, preset, info };
     placeholder.textContent = '플레이어 준비 중… 준비되면 자동으로 재생됩니다';
     return;
   }
-  activeListId = listId;
-  const ref = allPlaylistRefs().find((p) => p.listId === listId)
-    || accountPlaylists.find((p) => p.listId === listId);
-  activePlaylistName = (ref && ref.name) || '';
+  activeListId = info.activeId;
+  activeSources = listIds.slice();
+  activeFolder = info.folder || null;
+  activePlaylistName = info.name || '';
   closeBrowse(); // 재생을 누른 순간 중앙은 곡 구성 대신 영상
   placeholder.hidden = true;
   const token = ++loadToken;
@@ -781,76 +803,109 @@ async function playPlaylist(listId, shuffle, preset = {}) {
   queueCount.textContent = '불러오는 중…';
   if (!recsPanel.hidden) loadRecs(true); // 추천 패널이 열려 있으면 새 재생목록 기준으로 갱신
 
-  // 첫 페이지(~100곡, 제목/아티스트 포함)만 받는 즉시 재생을 시작하고,
+  // 재생목록마다 첫 페이지(~100곡, 제목/아티스트 포함)만 동시에 받는 즉시 재생을 시작하고,
   // 나머지는 continuation을 백그라운드로 따라가며 대기열에 이어 붙인다 (전곡 완료를 기다리지 않음)
-  let first = null;
+  let firsts;
   if (preset.items) {
-    first = { items: preset.items, cont: null }; // 곡 구성 화면이 전곡을 이미 받아둔 경우
+    firsts = [{ items: preset.items, cont: null }]; // 곡 구성 화면이 전곡을 이미 받아둔 경우
   } else {
-    try {
-      first = await window.playlist.fetchFirst(listId);
-    } catch {}
+    firsts = await Promise.all(listIds.map((id) => window.playlist.fetchFirst(id).catch(() => null)));
   }
   if (token !== loadToken) return;
 
-  if (first && first.items.length > 0) {
-    for (const it of first.items) {
-      if (it.title) titleCache.set(it.id, { title: it.title, author: it.author || '' });
-      if (it.seconds) durationCache.set(it.id, it.seconds);
+  const remember = (it) => {
+    if (it.title) titleCache.set(it.id, { title: it.title, author: it.author || '' });
+    if (it.seconds) durationCache.set(it.id, it.seconds);
+  };
+  const sources = listIds.map((listId, i) => ({ listId, first: firsts[i] }))
+    .filter((src) => src.first && src.first.items.length > 0);
+  if (sources.length > 0) {
+    queue = [];
+    for (const src of sources) {
+      src.first.items.forEach(remember);
+      queue.push(...src.first.items.map((it) => it.id));
+      src.firstId = src.first.items[0].id;
+      src.lastId = src.first.items[src.first.items.length - 1].id;
+      src.total = src.first.items.length;
+      src.cont = src.first.cont;
     }
-    const firstVideoId = first.items[0].id;
-    queue = first.items.map((it) => it.id);
     if (shuffle) shuffleArray(queue);
     queueIndex = 0;
     if (preset.startId) queueIndex = Math.max(0, queue.indexOf(preset.startId)); // 곡 구성에서 고른 곡부터
     renderQueue();
     playCurrent();
 
-    // 백그라운드 이어받기: 도착하는 대로 추가. 셔플 중이면 아직 안 들은 구간에 무작위 삽입.
-    let total = first.items.length;
-    let cont = first.cont;
-    let guard = 50; // 무한 루프 방지 (최대 ~5000곡)
-    while (cont && guard-- > 0) {
-      queueCount.textContent = `${total}곡 불러오는 중…`;
-      let more = null;
-      try {
-        more = await window.playlist.fetchMore(cont);
-      } catch {}
-      if (token !== loadToken) return; // 다른 재생목록이 시작됨 → 이어받기 중단
-      if (!more) break;
-      for (const it of more.items) {
-        if (it.title) titleCache.set(it.id, { title: it.title, author: it.author || '' });
-        if (it.seconds) durationCache.set(it.id, it.seconds);
-        if (shuffle) {
-          const pos = queueIndex + 1 + Math.floor(Math.random() * (queue.length - queueIndex));
-          queue.splice(pos, 0, it.id);
-        } else {
-          queue.push(it.id);
-        }
+    // 백그라운드 이어받기: 도착하는 대로 추가. 셔플 중이면 아직 안 들은 구간에 무작위 삽입,
+    // 아니면 그 재생목록의 마지막 곡 뒤에(폴더 재생에서 재생목록 순서를 지킨다).
+    let total = queue.length;
+    // 폴더 재생에서 첫 페이지를 못 받은 재생목록은 한 번 더 받아 끼운다(동시 요청 중 하나가 일시적으로 실패한 적이 있다)
+    for (const listId of listIds) {
+      if (sources.some((src) => src.listId === listId)) continue;
+      let retry = null;
+      try { retry = await window.playlist.fetchFirst(listId); } catch {}
+      if (token !== loadToken) return;
+      if (!retry || !retry.items.length) continue;
+      retry.items.forEach(remember);
+      for (const it of retry.items) {
+        if (shuffle) queue.splice(queueIndex + 1 + Math.floor(Math.random() * (queue.length - queueIndex)), 0, it.id);
+        else queue.push(it.id);
       }
-      total += more.items.length;
+      sources.push({ listId, firstId: retry.items[0].id, lastId: retry.items[retry.items.length - 1].id, total: retry.items.length, cont: retry.cont });
+      total += retry.items.length;
       renderQueue();
-      cont = more.cont;
+    }
+    for (const src of sources) {
+      let guard = 50; // 무한 루프 방지 (재생목록당 최대 ~5000곡)
+      while (src.cont && guard-- > 0) {
+        queueCount.textContent = `${total}곡 불러오는 중…`;
+        let more = null;
+        try {
+          more = await window.playlist.fetchMore(src.cont);
+        } catch {}
+        if (token !== loadToken) return; // 다른 재생목록이 시작됨 → 이어받기 중단
+        if (!more) break;
+        for (const it of more.items) {
+          remember(it);
+          if (shuffle) {
+            const pos = queueIndex + 1 + Math.floor(Math.random() * (queue.length - queueIndex));
+            queue.splice(pos, 0, it.id);
+          } else {
+            const at = sources.length > 1 ? queue.lastIndexOf(src.lastId) : -1;
+            if (at >= 0) queue.splice(at + 1, 0, it.id);
+            else queue.push(it.id);
+            src.lastId = it.id;
+          }
+        }
+        src.total += more.items.length;
+        total += more.items.length;
+        renderQueue();
+        src.cont = more.cont;
+      }
     }
     if (token !== loadToken) return;
 
     // 전곡 확보 후 사이드바 썸네일/곡 수 최신화 (계정 재생목록 포함)
     let metaChanged = false;
-    for (const p of [...allPlaylistRefs(), ...accountPlaylists]) {
-      if (p.listId === listId && (p.thumb !== firstVideoId || p.count !== total)) {
-        p.thumb = firstVideoId;
-        p.count = total;
-        metaChanged = true;
+    for (const src of sources) {
+      for (const p of [...allPlaylistRefs(), ...accountPlaylists]) {
+        if (p.listId === src.listId && (p.thumb !== src.firstId || p.count !== src.total)) {
+          p.thumb = src.firstId;
+          p.count = src.total;
+          metaChanged = true;
+        }
       }
     }
     if (metaChanged) {
       window.store.save(playlists);
       renderList();
     }
-  } else {
+  } else if (listIds.length === 1) {
     // 수집 실패 시 예비 경로: iframe 재생목록에서 ID 수집 (최대 200곡)
-    player.cuePlaylist({ list: listId });
+    player.cuePlaylist({ list: listIds[0] });
     captureQueue(token, shuffle, 20);
+  } else {
+    queueCount.textContent = '';
+    showToast('재생목록을 불러오지 못했습니다');
   }
 }
 
@@ -1907,8 +1962,14 @@ const RAIL_WIDTH = 76; // 타일 52 + 좌우 여백 12
 const RAIL_ENTER = 150; // 드래그 폭이 이보다 좁아지면 레일, 다시 넓히면 원래 폭으로 복귀
 const DEFAULT_LAYOUT = {
   sidebarWidth: 300, queueWidth: 320, sidebarCollapsed: false, queueCollapsed: false,
-  sidebarRail: false, queueRail: false, centerMin: false,
+  sidebarRail: false, queueRail: false, centerMin: false, addFormOpen: false,
 };
+// 창 크기에 맞춘 자동 배치: 중앙(영상) 폭이 이보다 좁아지면 대기열 → 사이드바 순으로 레일(썸네일만)로 줄인다.
+// 저장하지 않는 일시 상태라 창을 다시 넓히면 사용자가 정한 폭으로 돌아온다.
+const CENTER_TARGET = 480;
+const PANEL_GAPS = 32; // 패널 사이 리사이저·바깥 여백 합
+const autoRail = { sidebar: false, queue: false };
+const autoRailOff = { sidebar: 0, queue: 0 }; // 자동 레일인 패널을 사용자가 직접 끌어 넓히면 그 창 폭 이하에서는 자동으로 줄이지 않는다
 let layout = { ...DEFAULT_LAYOUT };
 
 const sidebarEl = document.getElementById('sidebar');
@@ -1923,13 +1984,36 @@ function clampPanelWidth(key, w) {
   return Math.round(Math.min(max, Math.max(lim.min, Number(w) || lim.min)));
 }
 
+function computeAutoRail() {
+  autoRail.sidebar = false;
+  autoRail.queue = false;
+  if (layout.centerMin) return; // 영상을 일부러 접은 상태 — 목록이 남은 폭을 쓴다
+  const width = (key, rail, collapsed) => (collapsed ? 0 : rail ? RAIL_WIDTH : clampPanelWidth(key, layout[`${key}Width`]));
+  let side = width('sidebar', layout.sidebarRail, layout.sidebarCollapsed);
+  let q = width('queue', layout.queueRail, layout.queueCollapsed);
+  const center = () => window.innerWidth - side - q - PANEL_GAPS;
+  const allowed = (key) => !(autoRailOff[key] && window.innerWidth <= autoRailOff[key]);
+  if (center() < CENTER_TARGET && q > RAIL_WIDTH && allowed('queue')) { autoRail.queue = true; q = RAIL_WIDTH; }
+  if (center() < CENTER_TARGET && side > RAIL_WIDTH && allowed('sidebar')) { autoRail.sidebar = true; side = RAIL_WIDTH; }
+}
+
+function syncAddForm() {
+  const open = layout.addFormOpen || playlists.length === 0;
+  document.body.classList.toggle('add-hidden', !open);
+  document.getElementById('add-toggle-btn').classList.toggle('active', open);
+}
+
 function applyLayout() {
-  sidebarEl.style.width = (layout.sidebarRail ? RAIL_WIDTH : clampPanelWidth('sidebar', layout.sidebarWidth)) + 'px';
-  queuePanelEl.style.width = (layout.queueRail ? RAIL_WIDTH : clampPanelWidth('queue', layout.queueWidth)) + 'px';
+  computeAutoRail();
+  const sidebarRail = layout.sidebarRail || autoRail.sidebar;
+  const queueRail = layout.queueRail || autoRail.queue;
+  sidebarEl.style.width = (sidebarRail ? RAIL_WIDTH : clampPanelWidth('sidebar', layout.sidebarWidth)) + 'px';
+  queuePanelEl.style.width = (queueRail ? RAIL_WIDTH : clampPanelWidth('queue', layout.queueWidth)) + 'px';
   document.body.classList.toggle('sidebar-collapsed', !!layout.sidebarCollapsed);
   document.body.classList.toggle('queue-collapsed', !!layout.queueCollapsed);
-  document.body.classList.toggle('sidebar-rail', !!layout.sidebarRail);
-  document.body.classList.toggle('queue-rail', !!layout.queueRail);
+  document.body.classList.toggle('sidebar-rail', sidebarRail);
+  document.body.classList.toggle('queue-rail', queueRail);
+  syncAddForm();
   document.body.classList.toggle('center-min', !!layout.centerMin);
   minimizeBtn.classList.toggle('active', !!layout.centerMin);
   minimizeBtn.title = layout.centerMin ? '영상 다시 표시' : '영상 최소화 — 화면 구성에서 숨기고 목록을 넓게 (재생은 계속)';
@@ -1957,6 +2041,7 @@ function setupResizer(handleId, key, panelEl, collapsedKey, widthKey, railKey, d
   handle.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || btn.contains(e.target) || layout[collapsedKey]) return;
     if (layout.centerMin && key === 'queue') return; // 중앙 최소화 중엔 대기열이 남은 폭을 다 차지
+    if (autoRail[key]) { autoRail[key] = false; autoRailOff[key] = window.innerWidth; } // 직접 조절이 우선
     dragging = true;
     startX = e.clientX;
     startWidth = panelEl.getBoundingClientRect().width;
@@ -1985,6 +2070,21 @@ function setupResizer(handleId, key, panelEl, collapsedKey, widthKey, railKey, d
   handle.addEventListener('pointerup', endDrag);
   handle.addEventListener('pointercancel', endDrag);
 }
+
+// 창 크기가 바뀌면 다시 배치(패널 최대 폭이 창 폭에 비례하고, 좁으면 자동 레일)
+let layoutResizeRaf = 0;
+window.addEventListener('resize', () => {
+  if (layoutResizeRaf || document.body.classList.contains('resizing')) return;
+  layoutResizeRaf = requestAnimationFrame(() => { layoutResizeRaf = 0; applyLayout(); });
+});
+
+const addToggleBtn = document.getElementById('add-toggle-btn');
+addToggleBtn.addEventListener('click', () => {
+  layout.addFormOpen = !(layout.addFormOpen || playlists.length === 0);
+  syncAddForm();
+  saveSettings();
+  if (!document.body.classList.contains('add-hidden')) document.getElementById('name-input').focus();
+});
 
 setupResizer('resize-left', 'sidebar', sidebarEl, 'sidebarCollapsed', 'sidebarWidth', 'sidebarRail', 1);
 setupResizer('resize-right', 'queue', queuePanelEl, 'queueCollapsed', 'queueWidth', 'queueRail', -1);
@@ -2408,9 +2508,9 @@ document.getElementById('browse-play').addEventListener('click', () => playFromB
 document.getElementById('browse-shuffle').addEventListener('click', () => playFromBrowse(true));
 document.getElementById('browse-close').addEventListener('click', closeBrowse);
 
-// ── 추천 곡: 현재 곡을 시드로 유튜브 관련 동영상(watch next)을 하단 패널에 표시 ──
-// 재생 바의 토글 버튼으로 열고 닫으며, 새로고침은 대기열에서 무작위 곡을 시드로 뽑아
-// 매번 다른 추천을 보여준다. 이미 대기열에 있는 곡은 목록에서 제외.
+// ── 추천 곡: 재생 중인 재생목록(폴더 재생이면 전부)과 잘 어울리는 곡을 하단 패널에 표시 ──
+// main의 playlist-recs.js가 '두 가수를 함께 담은 공개 재생목록'에 같이 실린 곡을 모아 고른다(게스트도 동작).
+// 새로고침은 다른 가수 조합으로 다시 찾고, 이미 보여 준 곡과 대기열에 있는 곡은 뺀다.
 
 const recsPanel = document.getElementById('recs-panel');
 const recsListEl = document.getElementById('recs-list');
@@ -2418,8 +2518,8 @@ const recsStatus = document.getElementById('recs-status');
 const recsSeedEl = document.getElementById('recs-seed');
 const recsBtn = document.getElementById('recs-btn');
 let recsLoading = false;
-let recsListId = null; // 추천을 불러온 재생목록
-let recsToken = null; // 다음 배치용 continuation (새로고침 때마다 전진)
+let recsKey = ''; // 추천을 불러온 재생목록 묶음(activeSources)
+let recsShown = new Set(); // 이 묶음에서 이미 보여 준 추천 — 새로고침 때 빼고 다음 묶음을
 
 function setRecsStatus(message) {
   recsListEl.innerHTML = '';
@@ -2427,46 +2527,44 @@ function setRecsStatus(message) {
   recsStatus.hidden = !message;
 }
 
-// reset=true면 activeListId로 처음부터, 아니면 continuation을 이어받아 다음 추천 배치
+// reset=true면 새 재생목록 기준으로 처음부터, 아니면 같은 재생목록의 다음 추천 묶음
 async function loadRecs(reset) {
   if (recsLoading) return;
-  if (!activeListId) {
+  if (!activeSources.length) {
     recsListEl.innerHTML = '';
     recsSeedEl.textContent = '';
-    setRecsStatus('저장된 재생목록을 재생하면 그 재생목록 기준 추천이 표시됩니다');
+    setRecsStatus('저장된 재생목록이나 폴더를 재생하면 그 곡들과 어울리는 추천이 표시됩니다');
     return;
   }
-  if (reset || recsListId !== activeListId) {
-    recsListId = activeListId;
-    recsToken = null;
+  const key = activeSources.join(',');
+  if (reset || recsKey !== key) {
+    recsKey = key;
+    recsShown = new Set();
   }
+  const tracks = [...new Set(queue)].map((id) => {
+    const info = titleCache.get(id);
+    return info && info.title ? { id, title: info.title, author: info.author || '', seconds: durationCache.get(id) || 0 } : null;
+  }).filter(Boolean);
   recsLoading = true;
-  setRecsStatus('추천 불러오는 중…');
+  setRecsStatus('어울리는 곡 찾는 중… (몇 초 걸립니다)');
   recsSeedEl.textContent = activePlaylistName ? `"${activePlaylistName}" 기준` : '';
   let res = null;
   try {
-    res = await window.recs.fetch(recsListId, recsToken);
+    res = await window.recs.fetch(tracks, [...recsShown], activeSources);
   } catch {}
   recsLoading = false;
-  if (recsListId !== activeListId) return; // 그새 다른 재생목록으로 바뀜
-  recsToken = (res && res.next) || null;
+  if (recsKey !== activeSources.join(',')) return; // 그새 다른 재생목록으로 바뀜
   const items = (res && res.items) || [];
+  for (const v of items) recsShown.add(v.id);
   const inQueue = new Set(queue);
   renderRecs(items.filter((v) => v && !inQueue.has(v.id)), items.length > 0);
 }
 
-// hadRaw: 유튜브가 추천을 주긴 했는데 전부 대기열에 이미 있어 걸러진 경우와,
-// 애초에 "맞춤 동영상" 섹션이 없는 재생목록을 구분해 안내 문구를 다르게 낸다.
+// hadRaw: 추천이 오긴 했는데 전부 대기열에 이미 있어 걸러진 경우와, 아예 못 찾은 경우를 구분해 안내 문구를 다르게 낸다.
 function renderRecs(items, hadRaw) {
   recsListEl.innerHTML = '';
   if (!items || items.length === 0) {
-    if (hadRaw) {
-      setRecsStatus('새 추천이 없습니다 — 새로고침을 눌러 보세요');
-    } else if (!accountState.loggedIn) {
-      setRecsStatus('맞춤 추천은 로그인 후 내 재생목록에서 제공됩니다');
-    } else {
-      setRecsStatus('이 재생목록은 유튜브 맞춤 추천을 제공하지 않습니다');
-    }
+    setRecsStatus(hadRaw ? '새 추천이 없습니다 — 새로고침을 눌러 보세요' : '어울리는 곡을 찾지 못했습니다 — 새로고침을 눌러 다른 조합으로 찾아 보세요');
     return;
   }
   recsStatus.hidden = true;
@@ -2606,7 +2704,7 @@ function buildPlaylistRow(pl, depth) {
   const li = document.createElement('li');
   li.classList.add('playlist-row');
   if (depth) li.style.marginLeft = depth * 24 + 'px';
-  if (pl.listId === activeListId) li.classList.add('active');
+  if (pl.listId === activeListId || (activeFolder && activeSources.includes(pl.listId))) li.classList.add('active');
   if (editingItem === pl) {
     li.appendChild(buildEditForm(pl));
     return li;
@@ -2724,7 +2822,11 @@ function buildFolderRow(folder, depth) {
   });
   const deleteBtn = iconButton(TRASH_SVG, '폴더 삭제 (안의 항목은 한 단계 밖으로 이동)', removeFolder);
 
-  li.append(icon, meta, editBtn, deleteBtn);
+  if (folder === activeFolder) li.classList.add('active');
+  // 폴더 재생: 안의 재생목록(하위 폴더 포함) 전부를 한 대기열로
+  const playBtn = iconButton(PLAY_SVG, '폴더 전체 재생', () => playFolder(folder, false));
+  const shuffleBtn = iconButton(SHUFFLE_SVG, '폴더 전체 셔플 재생', () => playFolder(folder, true));
+  li.append(icon, meta, playBtn, shuffleBtn, editBtn, deleteBtn);
   li.style.cursor = 'pointer';
   li.title = '클릭하여 접기/펼치기 · 우클릭으로 더 보기 · 재생목록이나 폴더를 여기로 드래그하면 폴더 안에 들어갑니다';
   li.onclick = () => {
@@ -2735,6 +2837,9 @@ function buildFolderRow(folder, depth) {
     e.preventDefault();
     e.stopPropagation();
     openCtxMenu(e.clientX, e.clientY, [
+      { svg: PLAY_SVG, label: '폴더 전체 재생', action: () => playFolder(folder, false) },
+      { svg: SHUFFLE_SVG, label: '폴더 전체 셔플 재생', action: () => playFolder(folder, true) },
+      '-',
       {
         svg: PLUS_SVG,
         label: '이 폴더 안에 새 폴더',
@@ -2762,6 +2867,7 @@ function buildEmptyFolderHint(folder, depth) {
 
 function renderList() {
   listEl.innerHTML = '';
+  syncAddForm(); // 목록이 비면 추가 입력란을 펼친다
   // 로그인 시: 계정 재생목록 섹션을 로컬(게스트) 목록 위에 표시 — 로컬 목록은 그대로 유지된다
   if (accountState.loggedIn) {
     listEl.appendChild(buildAccountHeaderRow());
@@ -3128,6 +3234,7 @@ function lyricsKindText(d) {
   const pct = Math.round((s.progress || 0) * 100);
   let sync;
   switch (s.kind) {
+    case 'timeline': sync = '설명란에 적힌 시각'; break;
     case 'rough': sync = lyricsSettings.autoSync ? '대략 싱크 — 소리로 맞추는 중' : '대략 싱크(같은 간격)'; break;
     case 'auto-partial': sync = `자동 싱크 계산 중 ${pct}%`; break;
     case 'auto': sync = s.replacedDb ? '자동 싱크 (원본 싱크가 어긋나 교체)' : '자동 싱크 완료'; break;
@@ -3136,7 +3243,7 @@ function lyricsKindText(d) {
     default: sync = s.verdict === 'mismatch' ? '원본 싱크 · 소리와 다를 수 있음' : '원본 싱크';
   }
   if (d.fromStore) sync += ' · 저장됨';
-  return { main: `${text ? '텍스트 가사' : '싱크 가사'}${src ? ` (${src})` : ''} · ${tr}`, sync };
+  return { main: `${d.timeline ? '타임라인' : text ? '텍스트 가사' : '싱크 가사'}${src ? ` (${src})` : ''} · ${tr}`, sync };
 }
 
 function paintLyricsKind() {

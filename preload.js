@@ -73,6 +73,7 @@ contextBridge.exposeInMainWorld('lyricsOverlay', {
   closeSettings: () => ipcRenderer.send('lyrics:settings:close'),
   setHit: (flag) => ipcRenderer.send('lyrics:hit', flag),
   drag: (flag) => ipcRenderer.send('lyrics:drag', flag),
+  resize: (edge) => ipcRenderer.send('lyrics:resize', edge), // 테두리 끌어 크기 조절 시작('n'·'se' 등) / 끝('')
   onTheme: (callback) => ipcRenderer.on('lyrics:theme', (_event, theme) => callback(theme)),
   getTheme: () => ipcRenderer.invoke('lyrics:theme:get'),
   getSettings: () => ipcRenderer.invoke('lyrics:settings:get'),
@@ -130,5 +131,6 @@ contextBridge.exposeInMainWorld('ytsearch', {
 });
 
 contextBridge.exposeInMainWorld('recs', {
-  fetch: (listId, token) => ipcRenderer.invoke('recs:fetch', { listId, token }),
+  // tracks: 재생 중인 재생목록의 곡 [{id,title,author,seconds}], exclude: 이미 보여 준 추천 id, excludeLists: 재생 중인 재생목록 id
+  fetch: (tracks, exclude, excludeLists) => ipcRenderer.invoke('recs:fetch', { tracks, exclude, excludeLists }),
 });

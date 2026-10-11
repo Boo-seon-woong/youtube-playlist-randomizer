@@ -231,7 +231,21 @@ input {
   color: var(--accent);
 }
 
-#new-folder-btn {
+#sidebar-head-btns {
+  display: flex;
+  gap: 2px;
+}
+
+#add-toggle-btn.active {
+  color: var(--accent);
+}
+
+/* 재생목록 추가 입력란은 머리줄 + 버튼으로 펼친다(목록이 비어 있으면 늘 펼침) — 늘 펼쳐 두면 목록 높이를 190px 가까이 먹었다 */
+body.add-hidden #add-form {
+  display: none;
+}
+
+.head-btn {
   width: 32px;
   height: 32px;
   display: flex;
@@ -246,12 +260,12 @@ input {
   transition: background 0.15s, color 0.15s;
 }
 
-#new-folder-btn:hover {
+.head-btn:hover {
   color: var(--text);
   background: var(--panel-hover);
 }
 
-#new-folder-btn svg {
+.head-btn svg {
   width: 17px;
   height: 17px;
 }
@@ -2402,6 +2416,7 @@ body.queue-rail #queue-list {
   flex-direction: column;
   align-items: center;
   gap: 8px;
+  overflow-x: hidden; /* 세로 스크롤바 폭만큼 가로로 넘쳐 가로 스크롤바·모서리 사각형이 생겼다 */
 }
 
 body.queue-rail #queue-list li {
@@ -2687,3 +2702,30 @@ body.immersive #lyrics-kind {
 #lyrics-paste:focus { outline: none; border-color: var(--accent); }
 #lyrics-textonly-btn, #lyrics-paste-btn { align-self: flex-start; padding: 6px 12px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 999px; background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; }
 #lyrics-textonly-btn:hover, #lyrics-paste-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ── 창 크기에 맞춘 배치 ──
+   좁은 창: 하단 바 오른쪽 버튼 묶음이 고정 폭이라 곡 제목이 "바흐 - 편…"까지 잘렸다 — 버튼·볼륨 슬라이더를 줄이고,
+   더 좁으면 볼륨 슬라이더는 스피커 버튼(사운드 세팅)으로만 남긴다. 상단 브랜드 글자도 숨겨 검색창 자리를 준다.
+   (패널 폭은 renderer의 applyLayout이 창 폭에 맞춰 자동 레일로 줄인다) */
+#controls { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+
+@media (max-width: 1280px) {
+  #controls { padding: 0 10px; }
+  #controls-right .ctl-btn { width: 34px; height: 34px; }
+  #controls-right .ctl-btn svg { width: 18px; height: 18px; }
+  #vol-slider { width: 64px; }
+  #progress-row { width: clamp(220px, 30vw, 560px); }
+}
+
+@media (max-width: 1040px) {
+  #brand span { display: none; }
+  #vol-slider { display: none; }
+  #controls-right .ctl-btn { width: 30px; height: 30px; }
+  #transport { gap: 4px; }
+}
+
+/* 낮은 창: 상단·하단 바 높이를 줄여 패널(목록·영상)에 세로 공간을 준다 */
+@media (max-height: 720px) {
+  #topbar { height: 48px; }
+  #controls { height: 66px; }
+}

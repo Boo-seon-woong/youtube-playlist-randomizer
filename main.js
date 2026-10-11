@@ -9,6 +9,8 @@ const { LyricsStore, localListIds } = require('./lyrics-store');
 const { SyncEngine } = require('./lyrics-sync');
 const asrRunner = require('./asr');
 const { evenTimes } = require('./lyrics-align');
+const { extractDescriptionTimeline } = require('./lyrics-sources');
+const { recommendForPlaylist } = require('./playlist-recs');
 const { translateLines: webTranslateLines } = require('./web-translate');
 const { attachAdNetPrune } = require('./ad-netprune');
 
@@ -680,7 +682,8 @@ function activateLyrics(key, data, opts = {}) {
     }
     if (!opts.fromStore) saveLyricsToStore(vid, prepared, false, true);
   }
-  if (lyricsSettings.autoSync && asrReady && !meta.complete) {
+  // 설명란 타임라인은 적힌 시각이 곧 싱크 — 소리로 맞추지 않는다(노래 가사가 아니라 맞지도 않고 연산만 든다)
+  if (lyricsSettings.autoSync && asrReady && !meta.complete && !prepared.timeline) {
     syncEngine.setCurrent(vid, { durationMs: lyricsState.duration, lang: lyricsLang(meta.candidates[meta.chosen]), candidates: meta.candidates, doneWindows: meta.doneWindows });
     requestAnalysis(vid, 'current');
   } else {
@@ -803,6 +806,8 @@ function loadStoredLyrics(state, key) {
   const stored = lyricsStore && state.id ? lyricsStore.get(state.id) : null;
   if (!stored || !stored.data) return null;
   if (stored.data.notFound && !(Date.now() - Date.parse(stored.savedAt || '') < NOT_FOUND_TTL_MS)) return null;
+  // 예전 판이 설명란 트랙리스트를 텍스트 가사로 저장한 곡 — 다시 찾아 타임라인으로 바꾼다
+  if (stored.data.source === 'desc' && !stored.data.timeline && extractDescriptionTimeline((stored.data.lines || []).map((l) => l.text).join('\n'))) return null;
   const data = { ...stored.data, fromStore: true, augmentCache: stored.augment || null };
   syncMeta.delete(state.id);
   const meta = {
@@ -945,7 +950,7 @@ async function pollAnalysis() {
 // 미리 찾은 다음 곡을 자동 싱크 대상으로 올린다(지금 곡이 되기 전에 미리 듣기로 싱크를 끝내 두게)
 function registerSyncTarget(vid, data, durationMs) {
   const key = `id:${vid}`;
-  if (!vid || !data || data.unavailable || !(data.lines || []).length || syncMeta.has(vid) || !lyricsSettings.autoSync || !asrReady) return;
+  if (!vid || !data || data.unavailable || data.timeline || !(data.lines || []).length || syncMeta.has(vid) || !lyricsSettings.autoSync || !asrReady) return;
   const alt = searchAlternatives.get(key) || {};
   const prepared = prepareLyrics(data, durationMs);
   const candidates = [candidateOf(prepared)];
@@ -1615,6 +1620,44 @@ function endLyricsDrag() {
   saveLyricsBounds();
 }
 
+// 창 크기 조절: 렌더러가 테두리 손잡이에서 pointerdown/up을 알리면(lyrics:resize 'n'·'se' 등 / '') 커서를 따라 크기를 바꾼다.
+// 크기 범위는 디자인 설정의 크기 슬라이더와 같고, 끝나면 설정(width·height)에 저장해 슬라이더도 따라온다.
+let lyricsResizeTimer = null;
+
+function beginLyricsResize(edge) {
+  if (!lyricsWindow || lyricsWindow.isDestroyed() || !/^(?:n|s|e|w|ne|nw|se|sw)$/.test(edge)) return;
+  const start = screen.getCursorScreenPoint();
+  const b0 = lyricsWindow.getBounds();
+  clearInterval(lyricsResizeTimer);
+  setLyricsDragging(true);
+  lyricsHit = true;
+  applyLyricsClickThrough();
+  const clamp = (v, min, max) => Math.min(max, Math.max(min, Math.round(v)));
+  lyricsResizeTimer = setInterval(() => {
+    if (!lyricsWindow || lyricsWindow.isDestroyed()) return endLyricsResize();
+    const c = screen.getCursorScreenPoint();
+    const dx = c.x - start.x;
+    const dy = c.y - start.y;
+    const b = { ...b0 };
+    if (edge.includes('e')) b.width = clamp(b0.width + dx, 360, 1400);
+    if (edge.includes('w')) { b.width = clamp(b0.width - dx, 360, 1400); b.x = b0.x + b0.width - b.width; }
+    if (edge.includes('s')) b.height = clamp(b0.height + dy, 150, 700);
+    if (edge.includes('n')) { b.height = clamp(b0.height - dy, 150, 700); b.y = b0.y + b0.height - b.height; }
+    lyricsWindow.setBounds(b);
+  }, 16);
+}
+
+function endLyricsResize() {
+  if (!lyricsResizeTimer) return;
+  clearInterval(lyricsResizeTimer);
+  lyricsResizeTimer = null;
+  setLyricsDragging(false);
+  if (lyricsWindow && !lyricsWindow.isDestroyed()) {
+    const b = lyricsWindow.getBounds();
+    updateLyricsSettings({ width: b.width, height: b.height }); // 저장 + 슬라이더 갱신(창 크기도 이 값으로 못박는다)
+  }
+}
+
 function setLyricsDragging(flag) {
   if (lyricsDragging === flag) return; // 'move'는 초당 수십 번 오므로 상태가 바뀔 때만 알린다
   lyricsDragging = flag;
@@ -1985,75 +2028,42 @@ async function searchVideos(query) {
   return out.slice(0, 30);
 }
 
-// 재생목록의 "맞춤 동영상" 추천 — 재생목록 페이지의 그 섹션과 동일한 데이터.
-// 재생목록 browse 응답에는 continuation 토큰이 둘 있다: 곡 목록(다음 100곡) 토큰과 섹션 토큰이며,
-// 이 쪽이 "맞춤 동영상"을 싣는다. 예전에는 playlistVideoListRenderer 서브트리 안/밖으로 갈랐지만
-// 새 UI에는 그 노드가 아예 없어(실측) 곡 목록 토큰을 집어오게 됐다. 이제 collectPlaylistNodes와
-// 같은 기준을 쓴다 — 영상 항목과 같은 배열에 있는 토큰은 곡 목록, 그렇지 않은 토큰이 섹션 토큰.
-function findRecsToken(node) {
-  if (!node || typeof node !== 'object') return null;
-  if (Array.isArray(node)) {
-    const videoArray = node.some(isVideoNode);
-    for (const child of node) {
-      if (isContinuationNode(child)) {
-        if (videoArray) continue; // 곡 목록의 다음 페이지 토큰
-        const token = findToken(child.continuationItemViewModel || child.continuationItemRenderer);
-        if (token) return token;
-        continue;
-      }
-      const token = findRecsToken(child);
-      if (token) return token;
-    }
-    return null;
-  }
-  for (const value of Object.values(node)) {
-    const token = findRecsToken(value);
-    if (token) return token;
-  }
-  return null;
-}
-
-// 추천 응답에서 영상 항목 수집 (playlistVideoRenderer/videoRenderer/compactVideoRenderer 혼재)
-function collectRecVideos(node, out) {
+// 재생목록 검색(비로그인도 동작, params는 재생목록 필터) — 추천(playlist-recs.js)이 "가수A 가수B"로 취향이 겹치는 재생목록을 찾는다
+function collectSearchPlaylists(node, out) {
   if (!node || typeof node !== 'object') return;
-  if (Array.isArray(node)) return node.forEach((v) => collectRecVideos(v, out));
-  const r = node.playlistVideoRenderer || node.videoRenderer || node.compactVideoRenderer;
-  if (r && r.videoId) {
-    const title = r.title && (r.title.simpleText || (r.title.runs && r.title.runs[0] && r.title.runs[0].text));
-    const byline = r.shortBylineText || r.ownerText || r.longBylineText;
-    const author = byline && byline.runs && byline.runs[0] && byline.runs[0].text;
-    out.push({
-      id: r.videoId,
-      title: title || '',
-      author: author || '',
-      duration: (r.lengthText && r.lengthText.simpleText) || '',
-    });
+  if (Array.isArray(node)) return node.forEach((v) => collectSearchPlaylists(v, out));
+  const vm = node.lockupViewModel;
+  if (vm && vm.contentType === 'LOCKUP_CONTENT_TYPE_PLAYLIST' && vm.contentId) {
+    const meta = vm.metadata && vm.metadata.lockupMetadataViewModel;
+    const m = JSON.stringify(vm.contentImage || '').match(/"text":"(?:동영상 )?([\d,]+)(?:개|\s*videos?)/);
+    out.push({ listId: vm.contentId, title: (meta && meta.title && meta.title.content) || '', count: m ? Number(m[1].replace(/,/g, '')) : 0 });
     return;
   }
-  for (const v of Object.values(node)) collectRecVideos(v, out);
+  for (const v of Object.values(node)) collectSearchPlaylists(v, out);
 }
 
-// 재생목록 추천 한 배치. token이 없으면 재생목록 browse에서 섹션 토큰을 찾아 첫 배치를,
-// 있으면 그 토큰으로 다음 배치를 받는다. 응답의 다음 continuation을 next로 돌려줘
-// 새로고침 때마다 다른 추천을 보여줄 수 있게 한다.
-async function fetchPlaylistRecs(listId, token) {
-  let contToken = token;
-  if (!contToken) {
-    const data = await innertube('browse', { browseId: 'VL' + String(listId).replace(/^VL/, '') });
-    contToken = findRecsToken(data);
-    if (!contToken) return { items: [], next: null };
-  }
-  // 같은 섹션 토큰을 다시 부르면 유튜브가 매번 다른 추천 묶음을 준다 — 새로고침이 이걸로 동작.
-  // (응답 안 continuation을 이어받으면 영상 목록 쪽으로 흘러 재생목록 곡만 오므로 그러지 않는다.)
-  const res = await innertube('browse', { continuation: contToken });
-  const items = [];
-  collectRecVideos(res, items);
-  const seen = new Set();
-  const deduped = items.filter((v) => v.id && !seen.has(v.id) && seen.add(v.id));
-  return { items: deduped, next: contToken };
+async function searchPlaylists(query) {
+  const data = await innertube('search', { query, params: 'EgIQAw%3D%3D' }, { anonymous: true });
+  const out = [];
+  collectSearchPlaylists(data, out);
+  return out;
 }
 
+// 재생목록 단위 추천 — 지금 재생 중인 재생목록(폴더 재생이면 전부)의 곡과 잘 어울리는 곡. 게스트도 동작한다.
+// 예전엔 재생목록 browse의 '맞춤 동영상' 섹션을 썼는데 사실상 소유자·로그인 전용이라 게스트는 늘 비어 있었다.
+const formatSeconds = (sec) => (sec > 0 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : '');
 
+async function fetchPlaylistRecs(p) {
+  const tracks = (Array.isArray(p && p.tracks) ? p.tracks : []).slice(0, 5000)
+    .map((t) => ({ id: String(t.id || ''), title: String(t.title || ''), author: String(t.author || ''), seconds: Number(t.seconds) || 0 }))
+    .filter((t) => t.id && t.title);
+  if (tracks.length < 2) return { items: [] };
+  const items = await recommendForPlaylist(tracks, {
+    searchPlaylists,
+    fetchPlaylist: async (listId) => (await fetchPlaylistFirst(listId)).items,
+  }, { exclude: p.exclude, excludeLists: p.excludeLists });
+  return { items: items.map((it) => ({ ...it, duration: formatSeconds(it.seconds) })) };
+}
 
 // 계정 재생목록에 곡 추가 (유튜브 웹의 "재생목록에 저장"과 동일한 엔드포인트)
 async function addToPlaylist(playlistId, videoId) {
@@ -2095,10 +2105,11 @@ function openLoginWindow(parent) {
       width: 500,
       height: 740,
       parent,
-      autoHideMenuBar: true,
+      autoHideMenuBar: false,
       title: 'Google 계정으로 로그인',
       backgroundColor: '#ffffff',
     });
+    loginWin.setMenuBarVisibility(false);
     loginWin.webContents.setUserAgent(FIREFOX_UA);
     let closing = false;
     const check = async () => {
@@ -2223,14 +2234,15 @@ const EMBED_CHROME_CSS = `
   .ytp-watermark, .ytp-impression-link,
   .ytp-ce-element, .ytp-endscreen-content, .ytp-cards-teaser, .ytp-cards-button,
   .ytp-share-button, .ytp-watch-later-button, .ytp-large-play-button,
-  .ytp-copylink-button, .ytp-overflow-button, .ytp-info-panel-preview {
+  .ytp-copylink-button, .ytp-overflow-button, .ytp-info-panel-preview,
+  .ytp-caption-window-container, .caption-window { /* 유튜브 자막 — 가사는 앱이 보여 준다 */
     display: none !important;
     opacity: 0 !important;
     visibility: hidden !important;
     pointer-events: none !important;
   }
-  /* 클래스 이름이 바뀌어도 통하도록: 플레이어 안에서 영상·자막·스피너를 뺀 모든 오버레이를 없앤다 */
-  #movie_player > *:not(.html5-video-container):not(.ytp-caption-window-container):not(.ytp-spinner):not(.ytp-error) {
+  /* 클래스 이름이 바뀌어도 통하도록: 플레이어 안에서 영상·스피너를 뺀 모든 오버레이(자막 포함)를 없앤다 */
+  #movie_player > *:not(.html5-video-container):not(.ytp-spinner):not(.ytp-error) {
     display: none !important;
   }
 `;
@@ -2386,7 +2398,7 @@ function hideEmbedChrome(frame, attempt = 0) {
 
     // ② 클래스 이름·구조가 바뀌어도 통하도록: <video>로 이어지는 계보(조상 체인)만 남기고,
     //    그 각 단계의 형제 요소를 전부 숨긴다 = 영상 말고 화면에 그려지는 것이 남지 않는다.
-    //    (자막·로딩·오류 표시와 head/script류는 예외.) 유튜브가 나중에 만들어 붙여도 옵저버가 즉시 숨긴다.
+    //    (로딩·오류 표시와 head/script류는 예외 — 유튜브 자막도 숨긴다, 가사는 앱이 보여 준다.) 유튜브가 나중에 만들어 붙여도 옵저버가 즉시 숨긴다.
     const hideOverlays = () => {
       const v = document.querySelector('video');
       if (!v) return;
@@ -2398,7 +2410,7 @@ function hideEmbedChrome(frame, attempt = 0) {
           const tag = child.tagName;
           if (tag === 'HEAD' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK' || tag === 'TEMPLATE') continue;
           const cls = String(child.className || '');
-          if (/caption|spinner|error|loading/i.test(cls)) continue;
+          if (/spinner|error|loading/i.test(cls)) continue;
           if (child.style.display !== 'none') child.style.setProperty('display', 'none', 'important');
         }
       }
@@ -2425,7 +2437,9 @@ function createWindow(port) {
     height: 800,
     title: 'YouTube Music',
     backgroundColor: '#000000',
-    autoHideMenuBar: true,
+    // 메뉴 막대는 늘 숨긴다(F11·Ctrl+R 같은 기본 메뉴 단축키는 숨겨도 동작). autoHideMenuBar면 Alt를 누를 때마다
+    // File/Edit/View/Window 막대가 튀어나와 화면이 밀린다 — Alt+1~5 전역 단축키를 쓰는 앱이라 매번 걸렸다(사용자 지적)
+    autoHideMenuBar: false,
     icon: path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -2433,6 +2447,7 @@ function createWindow(port) {
       backgroundThrottling: false, // 최소화 중에도 곡 종료 감지·진행 위치 전달이 계속 돌아야 한다
     },
   });
+  win.setMenuBarVisibility(false);
   // 임베드 iframe이 뜨거나 다시 로드될 때마다 유튜브 자체 UI를 숨기는 CSS를 심는다
   win.webContents.on('did-frame-finish-load', (_event, isMainFrame, frameProcessId, frameRoutingId) => {
     if (isMainFrame) return;
@@ -2570,7 +2585,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('account:playlists', () => fetchAccountPlaylists());
   ipcMain.handle('account:addToPlaylist', (_event, p) => addToPlaylist(p.playlistId, p.videoId));
   ipcMain.handle('search:videos', (_event, query) => searchVideos(query));
-  ipcMain.handle('recs:fetch', (_event, p) => fetchPlaylistRecs(p.listId, p.token));
+  ipcMain.handle('recs:fetch', (_event, p) => fetchPlaylistRecs(p));
   ipcMain.handle('lyrics:settings:get', () => lyricsSettings);
   ipcMain.handle('lyrics:settings:save', (_event, settings) => updateLyricsSettings(settings));
   ipcMain.handle('lyrics:settings:reset', () => updateLyricsSettings(DEFAULT_LYRICS_SETTINGS));
@@ -2599,6 +2614,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('lyrics:theme:get', () => appTheme); // 창이 뜬 뒤 스스로 가져간다 (did-finish-load 시점엔 아직 isLoading일 수 있다)
   ipcMain.on('lyrics:drag', (_event, flag) => { if (flag) beginLyricsDrag(); else endLyricsDrag(); });
+  ipcMain.on('lyrics:resize', (_event, edge) => { if (edge) beginLyricsResize(String(edge)); else endLyricsResize(); });
   ipcMain.on('lyrics:hit', (_event, flag) => {
     lyricsHit = !!flag;
     applyLyricsClickThrough();
