@@ -4,7 +4,7 @@ let lyricsSettings = {
   width: 760, height: 240, backgroundOpacity: 94, uiOpacity: 100, fontSize: 16,
   showProgressBar: true, showPlaybackControls: true,
   showPreviousButton: true, showPauseButton: true, showNextButton: true, showVolumeButton: true, showLyrics: true, machineTranslate: true, foreignMode: 'pron',
-  showTrackInfo: true, coverMode: 'art', videoFit: 'cover', fontFamily: 'default', showStatus: true, alwaysOnTop: true, clickThrough: false,
+  showTrackInfo: true, coverMode: 'video', videoFit: 'cover', fontFamily: 'default', showStatus: true, alwaysOnTop: true, clickThrough: false,
 };
 
 // 가사 글꼴 후보 (main의 LYRIC_FONTS와 같은 키) — 웹폰트가 안 받아지면 시스템 글꼴로 대체
@@ -20,13 +20,6 @@ const LYRIC_FONT_STACKS = {
 let receivedAt = performance.now();
 let panelMode = '';
 let volumeDragging = false; // 슬라이더를 잡고 있는 동안은 메인에서 오는 볼륨 값으로 덮어쓰지 않는다
-let hitCount = 0; // 커서가 올라가 있는 상호작용 요소 수
-let hitSent = null; // main에 마지막으로 보낸 히트 상태 (같은 값은 다시 보내지 않는다 — mousemove마다 호출되므로)
-function sendHit(flag) {
-  if (hitSent === flag) return;
-  hitSent = flag;
-  window.lyricsOverlay.setHit(flag);
-}
 let draggingWindow = false; // 앨범/영상 박스를 잡고 창을 옮기는 중
 
 const card = document.getElementById('lyrics-card');
@@ -40,6 +33,8 @@ const trBadge = document.getElementById('lyrics-tr-badge');
 const linesEl = document.getElementById('lyrics-lines');
 const footEl = document.getElementById('lyrics-foot');
 const gripEl = document.getElementById('lyrics-grip');
+const restoreCover = document.getElementById('lyrics-restore-cover');
+const restoreLines = document.getElementById('lyrics-restore-lines');
 const trackRow = document.getElementById('lyrics-track');
 const progressRow = document.getElementById('lyrics-progress-row');
 const progressTrack = document.getElementById('lyrics-progress-track');
@@ -80,10 +75,10 @@ function flashMessage(text) {
 function applyLyricsSettings(next) {
   const wasLocked = lyricsSettings.clickThrough;
   lyricsSettings = { ...lyricsSettings, ...(next || {}) };
-  if (lyricsSettings.clickThrough !== wasLocked) hitSent = null; // main이 히트 상태를 새로 잡았으니 다시 보낸다
   if (lockStateKnown && lyricsSettings.clickThrough !== wasLocked) {
-    flashMessage(lyricsSettings.clickThrough ? '🔒 클릭 비활성화' : '🔓 클릭 활성화 · ⠿ 손잡이나 곡 정보를 끌어 이동');
+    flashMessage(lyricsSettings.clickThrough ? '🔒 클릭 비활성화' : '🔓 클릭 활성화 · 영상·가사를 누르면 끄기 · 꺼 둔 것은 오른쪽 위에서 켜기');
   }
+  if (lyricsSettings.clickThrough) document.body.classList.remove('hover'); // 잠기면 마우스가 안 들어와 leave도 안 온다
   lockStateKnown = true;
   const opacity = Math.max(0, Math.min(100, Number(lyricsSettings.backgroundOpacity) || 0)) / 100;
   document.documentElement.style.setProperty('--lyrics-bg', `rgba(24, 25, 31, ${opacity})`);
@@ -109,6 +104,8 @@ function applyLyricsSettings(next) {
   const trackEl = document.getElementById('lyrics-track');
   trackEl.hidden = !lyricsSettings.showTrackInfo;
   linesEl.hidden = !lyricsSettings.showLyrics;
+  restoreCover.hidden = lyricsSettings.coverMode !== 'none';
+  restoreLines.hidden = lyricsSettings.showLyrics;
   document.body.classList.toggle('no-lines', linesEl.hidden);
   const footEmpty = !stacked || (progressRow.hidden && playbackControls.hidden);
   document.getElementById('lyrics-body').hidden = trackEl.hidden && linesEl.hidden && footEmpty;
@@ -375,7 +372,8 @@ function renderLines(index) {
   const hasLines = !!(lyricData && lyricData.lines && lyricData.lines.length);
   const k = hasLines ? linesPerSide() : 0;
   const note = !hasLines ? (lyricData && lyricData.unavailable ? '가사를 찾지 못했습니다'
-    : lyricData ? null : (playback.status === 'idle' ? null : '가사를 찾는 중…')) : null;
+    : lyricData && lyricData.connecting ? '가사 연결 중…' // 저장해 둔 연결 정보로 받는 중(검색 아님)
+      : lyricData ? null : (playback.status === 'idle' ? null : '가사를 찾는 중…')) : null;
   const key = `${lyricDataVersion}|${index}|${k}|${note}`;
   if (key === linesKey) return;
   linesKey = key;
@@ -540,13 +538,12 @@ pauseButton.addEventListener('click', () => window.lyricsOverlay.control('toggle
 nextButton.addEventListener('click', () => window.lyricsOverlay.control('next'));
 searchForm.addEventListener('submit', searchLyrics);
 
-// 창 이동: 앨범/영상 박스를 누르는 동안 main이 커서를 따라 창을 옮긴다 (-webkit-app-region은 히트박스 모드와 충돌)
+// 창 이동: 앨범/영상 박스를 누르는 동안 main이 커서를 따라 창을 옮긴다 (-webkit-app-region은 setIgnoreMouseEvents와 같이 쓰면 먹지 않았다)
 // 왼쪽 사각형을 꺼도 잡을 곳이 있도록 톱니 옆 ⠿ 손잡이와 곡 정보 칩도 손잡이로 쓴다
 const endDrag = () => {
   if (!draggingWindow) return;
   draggingWindow = false;
   window.lyricsOverlay.drag(false);
-  if (hitCount === 0) sendHit(false); // 드래그 중 밖으로 나갔던 커서 상태를 정리
 };
 for (const handle of [coverBox, gripEl, trackRow]) {
   handle.addEventListener('pointerdown', (e) => {
@@ -554,7 +551,6 @@ for (const handle of [coverBox, gripEl, trackRow]) {
     e.preventDefault();
     try { handle.setPointerCapture(e.pointerId); } catch {}
     draggingWindow = true;
-    sendHit(true); // 히트 알림이 아직 안 갔더라도 드래그 동안은 확실히 받게
     window.lyricsOverlay.drag(true);
   });
   handle.addEventListener('pointerup', endDrag);
@@ -569,7 +565,6 @@ const endResize = () => {
   resizingWindow = false;
   draggingWindow = false;
   window.lyricsOverlay.resize('');
-  if (hitCount === 0) sendHit(false);
 };
 for (const handle of document.querySelectorAll('.rz')) {
   handle.addEventListener('pointerdown', (e) => {
@@ -577,8 +572,7 @@ for (const handle of document.querySelectorAll('.rz')) {
     e.preventDefault();
     try { handle.setPointerCapture(e.pointerId); } catch {}
     resizingWindow = true;
-    draggingWindow = true; // 히트 상태 유지(커서가 창 밖으로 나가도 놓지 않는다)
-    sendHit(true);
+    draggingWindow = true;
     window.lyricsOverlay.resize(handle.dataset.edge);
   });
   handle.addEventListener('pointerup', endResize);
@@ -593,31 +587,32 @@ const applyAppTheme = (theme) => {
 window.lyricsOverlay.onTheme(applyAppTheme);
 window.lyricsOverlay.getTheme().then(applyAppTheme).catch(() => {});
 
-// 마우스 히트박스: 상호작용 요소(.hit) 위에 커서가 있을 때만 창이 마우스를 받도록 main에 알린다.
-// 창은 평소 forward 모드로 마우스를 무시하므로 mouseenter/leave는 그대로 들어온다.
-// 잠금 해제 직후 main은 마우스를 통째로 받게 해 둔다 — 커서가 상호작용 요소 밖이면 첫 움직임에서 통과 모드로 되돌린다
-document.addEventListener('mousemove', (e) => {
-  if (draggingWindow || hitCount > 0 || !searchPanel.hidden) return;
-  if (e.target && e.target.closest && e.target.closest('.hit')) return;
-  sendHit(false);
+// 클릭 활성화 상태에서 커서가 창 위에 있으면 창 경계 테두리를 보여 준다(창 전체가 마우스를 받으므로 어디까지가 창인지)
+document.documentElement.addEventListener('mouseenter', () => { if (!lyricsSettings.clickThrough) document.body.classList.add('hover'); });
+document.documentElement.addEventListener('mouseleave', () => document.body.classList.remove('hover'));
+document.addEventListener('mousemove', () => { if (!lyricsSettings.clickThrough) document.body.classList.add('hover'); }, { passive: true });
+
+// 켜고 끄기(마우스): 클릭 활성화 상태에서 왼쪽 사각형(영상)이나 가사를 누르면 그것을 끈다. 꺼 둔 것은 커서가 창 위에 있는
+// 동안만 오른쪽 위에 반투명한 이름 버튼(＋ 왼쪽 영상 / ＋ 가사)으로 보이고, 누르면 다시 켠다. 곡 제목·재생바는 대상이 아니다.
+// 왼쪽 사각형은 창 이동 손잡이이기도 해서, 누른 채 거의 움직이지 않고 뗐을 때만 '클릭'으로 본다.
+const setPart = (patch) => window.lyricsOverlay.saveSettings(patch).catch(() => {});
+let coverPress = null;
+coverBox.addEventListener('pointerdown', (e) => { coverPress = e.button === 0 ? { x: e.screenX, y: e.screenY, at: Date.now() } : null; });
+coverBox.addEventListener('pointerup', (e) => {
+  const p = coverPress;
+  coverPress = null;
+  if (!p || lyricsSettings.clickThrough) return;
+  if (Math.hypot(e.screenX - p.x, e.screenY - p.y) > 4 || Date.now() - p.at > 500) return; // 끌어서 창을 옮긴 것
+  setPart({ coverMode: 'none' });
 });
-for (const el of document.querySelectorAll('.hit')) {
-  el.addEventListener('mouseenter', () => { hitCount += 1; sendHit(true); });
-  el.addEventListener('mouseleave', () => {
-    hitCount = Math.max(0, hitCount - 1);
-    if (hitCount === 0 && !draggingWindow) sendHit(false); // 드래그 중엔 놓지 않는다
-  });
-}
-// 검색 패널이 열리는 동안은 통째로 받는다 (입력창 타이핑)
-const hitObserver = new MutationObserver(() => {
-  if (!searchPanel.hidden) { hitCount = 1; sendHit(true); }
-});
-hitObserver.observe(searchPanel, { attributes: true, attributeFilter: ['hidden'] });
+linesEl.addEventListener('click', () => { if (!lyricsSettings.clickThrough) setPart({ showLyrics: false }); });
+restoreCover.addEventListener('click', () => setPart({ coverMode: 'video' }));
+restoreLines.addEventListener('click', () => setPart({ showLyrics: true }));
 
 // 단축키로 볼륨을 바꿨을 때 새 값을 잠깐 띄운다 (게임 중에는 앱의 볼륨 슬라이더가 보이지 않는다)
 window.lyricsOverlay.onFlash((text) => flashMessage(text));
 
-// 창을 옮기는 동안에만 히트박스(=창 영역) 테두리를 표시 — main이 'move' 이벤트로 알려준다
+// 창을 옮기거나 크기를 바꾸는 동안 창 경계 테두리를 표시 — main이 'move' 이벤트로 알려준다
 window.lyricsOverlay.onDragging((flag) => document.body.classList.toggle('dragging', !!flag));
 
 window.lyricsOverlay.onSettings(applyLyricsSettings);

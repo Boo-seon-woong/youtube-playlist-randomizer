@@ -67,8 +67,8 @@
         <webview id="fallback-view" src="about:blank"></webview>
         <div id="player-placeholder">재생목록 링크를 붙여넣거나 저장된 플레이리스트를 선택하세요</div>
         <div id="player-guard"></div>
-        <!-- 가사 종류(싱크/텍스트·번역·자동 싱크 상태) — 마우스를 움직일 때만 잠깐 보인다 -->
-        <div id="lyrics-kind" aria-hidden="true"><div id="lk-main"></div><div id="lk-sync"></div></div>
+        <!-- 가사 정보(출처·시간 맞춤·번역·저장) — 커서가 왼쪽 위 근처에서 움직일 때만 잠깐 보인다 -->
+        <div id="lyrics-kind" aria-hidden="true"></div>
         <button id="fs-exit-btn" title="전체화면 해제 (Esc)" aria-label="전체화면 해제">✕</button>
         <div id="lyrics-overlay" hidden>
           <div id="lyrics-overlay-viewport"><ol id="lyrics-overlay-list"></ol></div>
@@ -251,8 +251,7 @@
         <label class="ls-select"><span>왼쪽 사각형</span>
           <select id="ls-cover-mode">
             <option value="none">표시 안 함</option>
-            <option value="art">앨범 이미지</option>
-            <option value="video">영상 작게 표시 (음소거 미러)</option>
+            <option value="video">영상 작게 표시 (음소거 미러 · 임베드가 막힌 곡은 썸네일)</option>
           </select>
         </label>
         <label class="ls-select"><span>글꼴</span>
@@ -351,11 +350,22 @@
     </div>
   </div>
 
+  <!-- 재생목록 세부 정보(사이드바 우클릭): 내 편집 조회·되돌리기 + 가사 저장 용량·지우기 -->
+  <div id="pl-detail-backdrop" hidden>
+    <div id="pl-detail-modal">
+      <div id="pl-detail-head">
+        <h2 id="pl-detail-title"></h2>
+        <button id="pl-detail-close" title="닫기"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div id="pl-detail-body"></div>
+    </div>
+  </div>
+
   <div id="lyrics-search-backdrop" hidden>
     <div id="lyrics-search-modal">
       <div id="lyrics-search-head">
         <h2>가사 검색</h2>
-        <button id="lyrics-delete-btn" type="button" title="지금 곡의 가사를 지웁니다(로컬 재생목록 곡이면 저장된 가사·싱크도). 다시 찾기로 다시 찾을 수 있습니다.">이 곡 가사 삭제</button>
+        <button id="lyrics-delete-btn" type="button" title="지금 곡의 가사를 지웁니다(로컬 재생목록 곡이면 저장된 가사 연결 정보·싱크도). 다시 찾기로 다시 찾을 수 있습니다.">이 곡 가사 삭제</button>
         <button id="lyrics-search-close" title="닫기"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
       </div>
       <form id="lyrics-search-form" autocomplete="off">

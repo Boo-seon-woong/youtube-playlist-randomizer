@@ -5,7 +5,7 @@ const http = require('http');
 const ALSong_ENC_DATA = '8456ec35caba5c981e705b0c5d76e4593e020ae5e3d469c75d1c6714b6b1244c0732f1f19cc32ee5123ef7de574fc8bc6d3b6bd38dd3c097f5a4a1aa1b438fea0e413baf8136d2d7d02bfcdcb2da4990df2f28675a3bd621f8234afa84fb4ee9caa8f853a5b06f884ea086fd3ed3b4c6e14f1efac5a4edbf6f6cb475445390b0';
 // main.js의 UA와 같은 값 (모듈이 main을 거꾸로 require할 수 없어 따로 둔다)
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
-const { extractDescriptionLyrics, extractDescriptionTimeline, scriptOf, fetchBugsCandidates, fetchUtatenCandidates, fetchGeniusCandidates, identifySong, fetchWebLyricsCandidates } = require('./lyrics-sources');
+const { extractDescriptionLyrics, extractDescriptionTimeline, scriptOf, fetchBugsCandidates, fetchUtatenCandidates, fetchGeniusCandidates, identifySong, fetchWebLyricsCandidates, bugsLyrics, utatenLyricsByRef, geniusLyricsById, uta5Lyrics } = require('./lyrics-sources');
 
 function xmlEscape(value) {
   return String(value)
@@ -685,16 +685,22 @@ async function fetchNeteaseCandidates(queries, targetDuration = 0) {
     .filter((c) => c.match.accepted)
     .slice(0, 3);
   const resolved = await mapLimit(picked, 3, async (song) => {
-    const json = await fetchJson(`https://music.163.com/api/song/lyric?id=${song.id}&lv=1&tv=-1`, NETEASE_HEADERS);
-    const text = json && json.lrc && json.lrc.lyric;
-    if (!text) return null;
-    const synced = parseLrc(text).filter((line) => !/^(?:作词|作曲|编曲|作詞|編曲|制作人|混音|母带)\s*[:：]/.test(line.text));
-    const plain = synced.length ? [] : parsePlainLyrics(text);
-    if (!synced.length && !plain.length) return null;
+    const body = await neteaseLyricLines(song.id);
+    if (!body) return null;
     const { match, ...rest } = song;
-    return { ...rest, lines: synced.length ? synced : plain, plain: !synced.length, hasKorean: false };
+    return { ...rest, lines: body.lines, plain: body.plain, hasKorean: false };
   });
   return resolved.filter(Boolean);
+}
+
+async function neteaseLyricLines(id) {
+  const json = await fetchJson(`https://music.163.com/api/song/lyric?id=${id}&lv=1&tv=-1`, NETEASE_HEADERS);
+  const text = json && json.lrc && json.lrc.lyric;
+  if (!text) return null;
+  const synced = parseLrc(text).filter((line) => !/^(?:作词|作曲|编曲|作詞|編曲|制作人|混音|母带)\s*[:：]/.test(line.text));
+  const plain = synced.length ? [] : parsePlainLyrics(text);
+  if (!synced.length && !plain.length) return null;
+  return { lines: synced.length ? synced : plain, plain: !synced.length };
 }
 
 // 조합을 순서대로 검색하되 첫 결과에서 멈추지 않는다 — 앞 조합이 이름만 비슷한 엉뚱한 곡을 돌려주고
@@ -1015,11 +1021,60 @@ async function searchAllLyrics(title, artist) {
 }
 
 // 검색 전후로 읽어 그 사이 요청이 끝내 실패했는지 판단한다 (실패 + 못 찾음 = 캐시하지 말고 나중에 다시)
+// ── 저장해 둔 연결 정보로 바로 받기 ──
+// 가사 저장소(lyrics-store.js)는 가사 본문을 두지 않고 '어디의 몇 번 가사인지'(ref: 출처·id)와 줄 시각만 둔다.
+// 다음 재생 때는 검색 없이 그 출처에서 그 가사만 받아(알송 수십 ms) 저장한 시각을 입힌다. 받은 본문이 저장 때와 같은지는
+// 줄 글자의 지문(sig)으로 확인한다 — 그래서 저장 당시 가공(텍스트 가사로 바꾸며 첫 줄만 남김 등)이 있었을 수 있는 변형을 함께 돌려준다.
+// 반환: 줄 글자 배열의 후보들 [[text, …], …] (못 받으면 빈 배열). opts.description: 영상 설명(설명란 가사·타임라인용) Promise
+async function fetchLyricsByRef(ref, opts = {}) {
+  if (!ref || !ref.source) return [];
+  const id = String(ref.id || '');
+  let lines = [];
+  try {
+    switch (ref.source) {
+      case 'alsong': {
+        const xml = await alsongRequest('GetLyricByID2', { encData: ALSong_ENC_DATA, lyricID: Number(id) });
+        lines = parseLrc(xmlText(xml, 'lyric'));
+        break;
+      }
+      case 'lrclib': {
+        const item = await fetchJson(`https://lrclib.net/api/get/${encodeURIComponent(id)}`);
+        if (item) lines = item.syncedLyrics ? parseLrc(item.syncedLyrics) : [];
+        if (item && !lines.length && item.plainLyrics) lines = parsePlainLyrics(item.plainLyrics);
+        break;
+      }
+      case 'netease': lines = ((await neteaseLyricLines(id)) || {}).lines || []; break;
+      case 'bugs': lines = ((await bugsLyrics(id)) || {}).lines || []; break;
+      case 'utaten': lines = ((await utatenLyricsByRef(id)) || {}).lines || []; break;
+      case 'genius': lines = ((await geniusLyricsById(id)) || {}).lines || []; break;
+      case 'uta5': lines = ((await uta5Lyrics(id)) || {}).lines || []; break;
+      case 'desc': {
+        const desc = String((await opts.description) || '');
+        const variants = [];
+        const timeline = extractDescriptionTimeline(desc);
+        if (timeline) variants.push(timeline.lines.map((l) => String(l.text)));
+        for (const lang of ['', 'ja', 'ko', 'en']) {
+          const d = extractDescriptionLyrics(desc, { lang });
+          if (d) variants.push(d.lines.map((l) => String(l.text)));
+        }
+        return variants;
+      }
+      default: return [];
+    }
+  } catch {
+    return [];
+  }
+  if (!lines.length) return [];
+  const texts = lines.map((l) => String(l.text));
+  return [texts, texts.map((t) => t.split('\n')[0])]; // 그대로 / 첫 줄만(싱크 가사를 텍스트 가사로 쓴 경우)
+}
+
 function lyricFailureCount() {
   return lyricRequestFailures;
 }
 
 module.exports = {
+  fetchLyricsByRef,
   parsePlainLyrics,
   lyricFailureCount,
   hasHangul,

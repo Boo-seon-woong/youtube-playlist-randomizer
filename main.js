@@ -4,8 +4,8 @@ const os = require('os');
 const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
-const { hasHangul, buildLyricQueries, resolveLyricCandidate, findLyricsCandidates, searchAllLyrics, lyricFailureCount, parseLrc, parsePlainLyrics } = require('./lyrics-search');
-const { LyricsStore, localListIds, addedLists } = require('./lyrics-store');
+const { hasHangul, buildLyricQueries, resolveLyricCandidate, findLyricsCandidates, searchAllLyrics, lyricFailureCount, parseLrc, parsePlainLyrics, fetchLyricsByRef } = require('./lyrics-search');
+const { LyricsStore, localListIds, addedLists, lineSig } = require('./lyrics-store');
 const { SyncEngine } = require('./lyrics-sync');
 const asrRunner = require('./asr');
 const { evenTimes } = require('./lyrics-align');
@@ -152,14 +152,16 @@ const DEFAULT_LYRICS_SETTINGS = {
   // 자동 싱크 음성 인식을 외장 그래픽카드(Vulkan)로 — 30초 구간 CPU 7~9초 → 1초 남짓(실측). 게임이 끊기면 끈다
   asrGpu: true,
   showTrackInfo: true,
-  coverMode: 'art', // 왼쪽 사각형: 'none' | 'art'(앨범 이미지) | 'video'(영상 작게 — 음소거 미러 임베드)
+  // 왼쪽 사각형: 'none' | 'video'(영상 작게 — 음소거 미러 임베드). 앨범 이미지 모드('art')는 없앴다(사용자 지시, 2026-10-13):
+  // 임베드로 틀 수 있으면 늘 미니 영상, 임베드가 막힌 곡만 썸네일로 대신한다
+  coverMode: 'video',
   videoFit: 'cover', // 영상 맞춤: 'cover'(상하 기준으로 채우고 좌우는 잘림) | 'contain'(전체가 보이도록)
   fontFamily: 'default', // 가사 글꼴 (LYRIC_FONTS 키)
   showStatus: true,
   alwaysOnTop: true,
   clickThrough: false, // 잠금 모드: 창을 눌러도 아래 프로그램(게임 등)으로 클릭이 지나간다
 };
-const COVER_MODES = ['none', 'art', 'video'];
+const COVER_MODES = ['none', 'video'];
 const FOREIGN_MODES = ['pron', 'pron+web', 'web', 'pron+tr', 'tr', 'off'];
 const VIDEO_FITS = ['cover', 'contain'];
 // 가사 글꼴 후보 — 웹폰트(Google Fonts)라 오프라인이면 시스템 글꼴로 대체된다
@@ -174,9 +176,10 @@ function normalizeLyricsSettings(value) {
     return Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.round(parsed))) : DEFAULT_LYRICS_SETTINGS[key];
   };
   const boolean = (key) => source[key] == null ? DEFAULT_LYRICS_SETTINGS[key] : !!source[key];
-  // 구버전 설정의 showAlbumArt(true/false) → coverMode('art'/'none')
+  // 구버전 설정의 showAlbumArt(true/false) → coverMode, 없앤 'art'(앨범 이미지)는 'video'로
   const coverMode = COVER_MODES.includes(source.coverMode) ? source.coverMode
-    : source.showAlbumArt === false ? 'none' : DEFAULT_LYRICS_SETTINGS.coverMode;
+    : source.coverMode === 'art' ? 'video'
+      : source.showAlbumArt === false ? 'none' : DEFAULT_LYRICS_SETTINGS.coverMode;
   return {
     width: number('width', 360, 1400),
     height: number('height', 150, 700),
@@ -250,11 +253,20 @@ let lyricsLoadingKey = '';
 const lyricsCache = new Map();
 let lyricsDataSentToMain; // 메인 창(가사 보기 오버레이)에 마지막으로 보낸 가사 객체 — 바뀔 때만 전송
 
+// 창에 보낼 가사: 저장해 둔 연결 정보로 받는 중이면 '가사 연결 중' 자리표시(검색 중과 구분 — 사용자 명세)
+let connectingShown = null; // { key, data } — 같은 곡 동안 같은 객체(참조 비교로 다시 보내지 않게)
+function shownLyricsData() {
+  if (lyricsData || !lyricsKey || !storeConnecting.has(lyricsKey)) return lyricsData;
+  if (!connectingShown || connectingShown.key !== lyricsKey) connectingShown = { key: lyricsKey, data: { connecting: true, lines: [] } };
+  return connectingShown.data;
+}
+
 function sendLyricsToMain() {
   if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isLoading()) return;
-  if (lyricsDataSentToMain === lyricsData) return;
-  lyricsDataSentToMain = lyricsData;
-  mainWindow.webContents.send('lyrics:data', lyricsData);
+  const data = shownLyricsData();
+  if (lyricsDataSentToMain === data) return;
+  lyricsDataSentToMain = data;
+  mainWindow.webContents.send('lyrics:data', data);
 }
 
 // 재생 상태(진행 위치)는 250ms마다 오지만 가사·설정은 바뀔 때만 보낸다. 예전엔 셋을 매번 보내 플로팅 창이
@@ -268,10 +280,11 @@ function sendLyricsToWindow() {
   const sent = lyricsWindow.__sent || (lyricsWindow.__sent = {});
   const trackKey = `${lyricsState.id}\u0000${lyricsState.title}\u0000${lyricsState.artist}`;
   lyricsWindow.webContents.send('lyrics:state', lyricsState);
-  if (sent.data !== lyricsData || sent.trackKey !== trackKey) {
-    sent.data = lyricsData;
+  const data = shownLyricsData();
+  if (sent.data !== data || sent.trackKey !== trackKey) {
+    sent.data = data;
     sent.trackKey = trackKey;
-    lyricsWindow.webContents.send('lyrics:data', lyricsData);
+    lyricsWindow.webContents.send('lyrics:data', data);
   }
   if (sent.settings !== lyricsSettings) {
     sent.settings = lyricsSettings;
@@ -574,7 +587,7 @@ function reapplyForeignMode() {
 // - 텍스트 가사: 들은 구간까지 정밀 싱크로 바뀌고(나머지는 대략), 다 들으면 'auto'.
 // - 싱크 가사(DB): 소리로 곡이 맞는지 확인하고, 시각이 통째로 밀려 있으면(뮤비 인트로 등) 그만큼 옮긴다.
 // - 후보가 여럿이면 소리와 맞는 쪽으로 바꾼다(다른 곡 가사는 연속 일치율 0~6%, 맞는 가사 30~85% — 실측).
-// - 게스트 로컬 재생목록 곡이면 결과를 lyrics-store에 저장 → 다음엔 검색·인식 없이 바로.
+// - 게스트 로컬 재생목록 곡이면 결과(가사 연결 정보·싱크)를 lyrics-store에 저장 → 다음엔 검색·인식 없이 바로.
 // 음성 인식 스레드: 코어가 넉넉하면 4(IDLE 우선순위라 게임 등 전면 앱이 먼저 CPU를 가져간다) — 4스레드 창당 약 5초,
 // 2스레드 약 8초(실측, 같은 PC의 Windows는 1.4배 느림)
 const ASR_THREADS = os.cpus().length >= 16 ? 6 : os.cpus().length >= 12 ? 4 : os.cpus().length >= 8 ? 3 : 2;
@@ -773,7 +786,7 @@ function stripLyricsForStore(d) {
   return rest;
 }
 
-// 로컬 재생목록 곡이면 가사·싱크·들은 글자를 저장한다(20초마다·다 들었을 때·처음 정해졌을 때)
+// 로컬 재생목록 곡이면 가사 연결 정보·싱크·들은 글자를 저장한다(20초마다·다 들었을 때·처음 정해졌을 때)
 function saveLyricsToStore(vid, data, complete, force = false) {
   if (!lyricsStore || !lyricsStore.isLocalVideo(vid)) return;
   const meta = syncMeta.get(vid);
@@ -781,14 +794,12 @@ function saveLyricsToStore(vid, data, complete, force = false) {
   if (!force && !complete && meta && now - (meta.lastSaveAt || 0) < 20000) return;
   if (meta) meta.lastSaveAt = now;
   const base = baseLyrics(data) || data;
-  let augment = null;
-  if (!base.unavailable) { try { augment = JSON.parse(fs.readFileSync(mtCachePath(base).file, 'utf8')); } catch {} }
+  // 본문은 저장하지 않는다 — lyrics-store가 출처·id(연결 정보)와 줄 시각만 남긴다
   lyricsStore.put(vid, {
     data: base.unavailable ? base : stripLyricsForStore(base),
     doneWindows: (meta && meta.doneWindows) || [],
     complete: !!(meta && meta.complete),
     userSelected: !!(meta && meta.userSelected),
-    augment,
   });
 }
 
@@ -801,21 +812,74 @@ function saveNotFound(vid) {
   if (lyricsStore && vid) lyricsStore.put(vid, { data: { unavailable: true, notFound: true, lines: [] }, doneWindows: [], complete: false });
 }
 
-// 저장본 → 표시 (검색·인식 없이 바로)
-function loadStoredLyrics(state, key) {
-  const stored = lyricsStore && state.id ? lyricsStore.get(state.id) : null;
-  if (!stored || !stored.data) return null;
-  if (stored.data.notFound && !(Date.now() - Date.parse(stored.savedAt || '') < NOT_FOUND_TTL_MS)) return null;
+// ── 저장본 → 표시 (검색·인식 없이) ──
+// 저장본은 가사 본문이 아니라 연결 정보(출처·id + 줄 시각)다. 그 출처에서 그 가사만 받아(검색 없음, 알송 수십 ms) 시각을 입힌다 —
+// 그동안 창에는 '가사 연결 중'(검색 중과 구분). 받은 본문이 저장 때와 다르면(출처에서 고쳐짐·지워짐) 연결 정보를 버리고 새로 찾는다.
+// 예전 판(v1)의 본문 통째 저장본·직접 붙여넣은 가사·못 찾음은 받을 것 없이 바로.
+const storeConnecting = new Map(); // key → Promise<가사|null>
+const storeConnectFailed = new Set(); // 이번 실행에서 연결에 실패한 key — 같은 곡에서 다시 시도하지 않고 검색으로
+
+function peekStoredLyrics(state, key) {
+  if (!lyricsStore || !state.id || storeConnectFailed.has(key)) return null;
+  const stored = lyricsStore.get(state.id);
+  if (!stored) return null;
+  const d = stored.data;
+  if (d && d.notFound && !(Date.now() - Date.parse(stored.savedAt || '') < NOT_FOUND_TTL_MS)) return null;
+  if (stored.ref) {
+    if (Array.isArray(stored.inline)) return { data: storedLines(stored, stored.inline), stored };
+    return { stored }; // 출처에서 받아야 한다
+  }
+  if (!d) return null;
   // 예전 판이 설명란 트랙리스트를 텍스트 가사로 저장한 곡 — 다시 찾아 타임라인으로 바꾼다
-  if (stored.data.source === 'desc' && !stored.data.timeline && extractDescriptionTimeline((stored.data.lines || []).map((l) => l.text).join('\n'))) return null;
-  const data = { ...stored.data, fromStore: true, augmentCache: stored.augment || null };
+  if (d.source === 'desc' && !d.timeline && extractDescriptionTimeline((d.lines || []).map((l) => l.text).join('\n'))) return null;
+  return { data: d, stored };
+}
+
+function storedLines(stored, texts) {
+  return { ...stored.ref, lines: texts.map((text, i) => ({ time: (stored.times && stored.times[i]) || 0, text })) };
+}
+
+// 저장본의 싱크 진행 상태(들은 구간·완료·사용자 선택)를 되살린다
+function adoptStored(state, data, stored) {
+  const out = { ...data, fromStore: true };
   syncMeta.delete(state.id);
-  const meta = {
-    candidates: data.unavailable ? [] : [candidateOf(data)], chosen: 0, userSelected: !!stored.userSelected, extras: null, extrasMerged: true,
+  syncMeta.set(state.id, {
+    candidates: out.unavailable ? [] : [candidateOf(out)], chosen: 0, userSelected: !!stored.userSelected, extras: null, extrasMerged: true,
     doneWindows: stored.doneWindows || [], complete: !!stored.complete, fromStore: true, lastSaveAt: Date.now(),
-  };
-  syncMeta.set(state.id, meta);
-  return data;
+  });
+  return out;
+}
+
+// 받을 것 없이 바로 쓸 수 있는 저장본만(동기)
+function loadStoredLyrics(state, key) {
+  const p = peekStoredLyrics(state, key);
+  return p && p.data ? adoptStored(state, p.data, p.stored) : null;
+}
+
+// 저장본으로 연결(필요하면 출처에서 받기). 반환: 가사 또는 null(저장본 없음·연결 실패 → 검색)
+function connectStoredLyrics(state, key) {
+  if (storeConnecting.has(key)) return storeConnecting.get(key);
+  const p = peekStoredLyrics(state, key);
+  if (!p) return Promise.resolve(null);
+  if (p.data) return Promise.resolve(adoptStored(state, p.data, p.stored));
+  const stored = p.stored;
+  const promise = (async () => {
+    const description = stored.ref.source === 'desc' ? fetchVideoMusicInfo(state.id).then((i) => (i && i.description) || '') : null;
+    const variants = await fetchLyricsByRef(stored.ref, { description });
+    const texts = variants.find((v) => v.length === stored.n && lineSig(v) === stored.sig);
+    if (texts) return adoptStored(state, storedLines(stored, texts), stored);
+    // 받긴 했는데 본문이 다르다 = 출처에서 가사가 바뀌었다 — 연결 정보를 버린다(못 받은 건 네트워크 탓일 수 있어 남긴다)
+    if (variants.length && lyricsStore) lyricsStore.remove(state.id);
+    return null;
+  })().catch(() => null).then((data) => {
+    storeConnecting.delete(key);
+    // 성공하면 부른 쪽이 가사를 띄운다(여기서 보내면 '찾는 중'이 한 순간 끼어든다). 실패면 '연결 중'을 거두고 검색으로
+    if (!data) { storeConnectFailed.add(key); if (key === lyricsKey) sendLyricsToWindow(); }
+    return data;
+  });
+  storeConnecting.set(key, promise);
+  if (key === lyricsKey) sendLyricsToWindow(); // '가사 연결 중'
+  return promise;
 }
 
 // 사용자가 "가사 삭제" — 저장본·캐시를 지우고 이번 실행에서는 다시 찾지 않는다(다시 찾기로 찾을 수 있다)
@@ -1067,8 +1131,9 @@ async function prefetchLyrics(info) {
   const key = lyricStateKey(state);
   if (lyricsCache.has(key) || lyricsInflight.has(key)) return;
   // 저장해 둔 가사(로컬 재생목록 곡)가 있으면 검색하지 않는다 — 저장된 정밀 싱크가 검색 결과에 덮이지 않게
-  const stored = loadStoredLyrics(state, key);
-  if (stored) { lyricsCache.set(key, stored); return; }
+  const stored = await connectStoredLyrics(state, key);
+  if (stored) { if (!lyricsCache.has(key)) lyricsCache.set(key, stored); return; }
+  if (lyricsCache.has(key)) return;
   try {
     const { data, transient } = await searchLyricsShared(state, key);
     if (!transient && !lyricsCache.has(key)) {
@@ -1078,6 +1143,9 @@ async function prefetchLyrics(info) {
       const plan = foreignPlan(data);
       if (plan && !plan.tr) augmentForeignLyrics(key, data);
       registerSyncTarget(state.id, data, state.duration);
+      // 찾은 가사는 바로 저장한다 — 예전엔 미리 찾은 곡은 자동 싱크 결과가 나와야 저장돼, 그 전에 곡을 넘기거나 앱을 끄면
+      // 다음 실행에서 또 찾았다(사용자 신고: 봤던 곡인데 가사를 다시 탐색)
+      if (data) saveLyricsToStore(state.id, prepareLyrics(data, state.duration), false, true);
     }
   } catch {}
 }
@@ -1109,18 +1177,30 @@ async function loadLyricsForState(state, key) {
     sendLyricsToWindow();
     return;
   }
-  // 로컬 재생목록 곡으로 저장해 둔 가사(싱크 포함)가 있으면 검색하지 않고 바로
-  const stored = loadStoredLyrics(state, key);
-  if (stored) {
-    const display = stored.unavailable ? stored : activateLyrics(key, stored, { fromStore: true });
-    lyricsCache.set(key, display);
-    if (!display.unavailable) augmentForeignLyrics(key, display);
-    if (key === lyricsKey) { lyricsData = display; sendLyricsToWindow(); }
-    return;
-  }
   lyricsLoadingKey = key;
   const requestId = ++lyricsRequestId;
   try {
+    // 로컬 재생목록 곡으로 저장해 둔 가사(연결 정보·싱크)가 있으면 검색하지 않고 그 출처에서 바로
+    const stored = await connectStoredLyrics(state, key);
+    if (lyricsCache.has(key)) {
+      // 그새 다른 경로(미리 찾기가 같은 연결을 기다리다 먼저 캐시에 넣음)가 채웠다 — 지금 곡이면 여기서 띄운다
+      if (key === lyricsKey && !lyricsData) {
+        lyricsData = activateLyrics(key, lyricsCache.get(key));
+        lyricsCache.set(key, lyricsData);
+        if (!lyricsData.unavailable) augmentForeignLyrics(key, lyricsData);
+        sendLyricsToWindow();
+      }
+      return;
+    }
+    if (stored) {
+      const display = stored.unavailable || key !== lyricsKey ? stored : activateLyrics(key, stored, { fromStore: true });
+      lyricsCache.set(key, display);
+      if (!display.unavailable && key === lyricsKey) augmentForeignLyrics(key, display);
+      if (key === lyricsKey) { lyricsData = display; sendLyricsToWindow(); }
+      return;
+    }
+    // 연결에 실패했는데 아직 제목·길이를 모르면 검색은 다음 상태 갱신 때(헛검색이 '없음'으로 남지 않게)
+    if (!(state.title && state.title !== state.id && state.duration > 0)) return;
     const { data, transient } = await searchLyricsShared(state, key);
     // 실패로 못 찾은 것은 캐시하지 않고 잠시 뒤 다시 찾는다
     // (예전엔 이걸 '가사 없음'으로 캐시해 같은 곡이 찾아졌다 말았다 했다)
@@ -1132,6 +1212,7 @@ async function loadLyricsForState(state, key) {
     if (!data) saveNotFound(state.id);
     // 텍스트 가사는 1차(대략) 싱크로 바로 띄우고, 자동 싱크 대상으로 등록한다
     const displayData = data ? (key === lyricsKey ? activateLyrics(key, data, { reset: true }) : prepareLyrics(data, state.duration)) : { unavailable: true, lines: [] };
+    if (data && key !== lyricsKey) saveLyricsToStore(state.id, displayData, false, true); // 그새 곡을 넘겼어도 찾은 가사는 저장
     lyricsCache.set(key, displayData);
     // 한국어 가사를 못 구한 외국어 곡은 한글 발음·기계 번역을 붙인다 (설정 foreignMode)
     augmentForeignLyrics(key, displayData);
@@ -1168,10 +1249,12 @@ function updateLyricsState(data) {
   lyricsState = next;
   if (keyChanged) {
     lyricsKey = key;
-    // 저장된 가사(로컬 재생목록 곡)는 영상 id만으로 바로 — 제목을 아직 못 받았어도 기다리지 않는다
+    // 저장된 가사(로컬 재생목록 곡)는 영상 id만으로 바로 — 제목을 아직 못 받았어도 기다리지 않는다.
+    // 출처에서 받아야 하는 연결 정보면 지금 연결을 시작한다('가사 연결 중')
     if (!lyricsCache.has(key) && next.id) {
       const stored = loadStoredLyrics(next, key);
       if (stored) lyricsCache.set(key, stored);
+      else if (lyricsStore && lyricsStore.has(next.id) && !storeConnectFailed.has(key)) loadLyricsForState(next, key).catch(() => {});
     }
     lyricsData = lyricsCache.has(key) ? lyricsCache.get(key) : null;
     // 미리 찾아 둔 곡, 보강이 덜 끝난 곡, 다른 표시 모드로 보강했던 곡 → 지금 모드로 (다시) 붙인다.
@@ -1302,26 +1385,12 @@ function keepLyricsOnTop() {
   lyricsWindow.moveTop();
 }
 
-// 마우스 히트박스: 평소에는 창이 마우스를 무시하되(forward로 mousemove는 계속 받는다), 렌더러가
-// 앨범/영상·재생바·컨트롤·버튼처럼 상호작용이 있는 요소 위에 커서가 올라왔다고 알리면(lyrics:hit)
-// 그 동안만 마우스를 받는다 → 가사 글자나 빈 곳을 눌러도 아래 창으로 통과한다.
-// 잠금(clickThrough) 모드는 forward 없이 통째로 무시한다 — 마우스 이동까지 받으면 눌리지도 않는
-// 버튼이 hover로 떠서 혼란스럽다. forward 옵션은 Windows/macOS 전용이라 Linux(개발용)에서는 예전처럼 창 전체가 받는다.
-const HIT_FORWARD_SUPPORTED = process.platform !== 'linux';
-let lyricsHit = false;
-
+// 마우스: 클릭 활성화 상태면 창 전체가 마우스를 받는다(가사·빈 곳 포함). 예전의 '상호작용 요소 위에서만 받기'(lyrics:hit)는
+// 사용자 요청으로 되돌렸다(2026-10-13) — 대신 커서가 창 위에 있으면 창 경계 테두리를 보여 준다(lyrics.js).
+// 잠금(clickThrough) 모드는 forward 없이 통째로 무시한다 — 마우스 이동까지 받으면 눌리지도 않는 버튼이 hover로 떠서 혼란스럽다.
 function applyLyricsClickThrough() {
   if (!lyricsWindow || lyricsWindow.isDestroyed()) return;
-  if (lyricsSettings.clickThrough) {
-    lyricsWindow.setIgnoreMouseEvents(true);
-    return;
-  }
-  if (!HIT_FORWARD_SUPPORTED) {
-    lyricsWindow.setIgnoreMouseEvents(false);
-    return;
-  }
-  if (lyricsHit) lyricsWindow.setIgnoreMouseEvents(false);
-  else lyricsWindow.setIgnoreMouseEvents(true, { forward: true });
+  lyricsWindow.setIgnoreMouseEvents(!!lyricsSettings.clickThrough);
 }
 
 function showLyricsSettingsWindow() {
@@ -1330,6 +1399,8 @@ function showLyricsSettingsWindow() {
     lyricsSettingsWindow.focus();
     return;
   }
+  // 톱니를 눌러 열린 팝업을 닫은 경우: 그 클릭으로 팝업이 포커스를 잃어 막 닫혔다 — 다시 열지 않는다(톱니 = 열기/닫기)
+  if (Date.now() - lyricsSettingsClosedByBlurAt < 400) return;
   // 플로팅 창 옆에 띄운다 (화면 밖으로 나가면 작업 영역 안으로 당긴다)
   const area = screen.getPrimaryDisplay().workArea;
   const width = 440;
@@ -1358,10 +1429,19 @@ function showLyricsSettingsWindow() {
   });
   lyricsSettingsWindow.setAlwaysOnTop(true, LYRICS_TOP_LEVEL);
   lyricsSettingsWindow.on('closed', () => { lyricsSettingsWindow = null; });
+  // 팝업 밖(다른 창·다른 프로그램·플로팅 창)을 누르면 닫는다(사용자 요청) — 포커스를 잃는 것이 곧 '밖을 눌렀다'
+  const popup = lyricsSettingsWindow;
+  popup.on('blur', () => {
+    if (popup.isDestroyed() || !popup.isVisible()) return;
+    lyricsSettingsClosedByBlurAt = Date.now();
+    popup.close();
+  });
   lyricsSettingsWindow.webContents.on('did-finish-load', () => { sendLyricsSettingsToMain(); sendThemeToLyricsWindows(); });
   lyricsSettingsWindow.once('ready-to-show', () => { lyricsSettingsWindow.show(); lyricsSettingsWindow.focus(); });
   lyricsSettingsWindow.loadURL(`http://127.0.0.1:${lyricsServerPort}/lyrics-settings.html`);
 }
+
+let lyricsSettingsClosedByBlurAt = 0;
 
 function toggleLyricsWindow() {
   if (!lyricsWindow || lyricsWindow.isDestroyed() || !lyricsWindow.isVisible()) showLyricsWindow();
@@ -1378,7 +1458,6 @@ function toggleLyricsWindow() {
 // Alt+3(창 표시/숨김)은 요청대로 포커스를 건드리지 않는다(showInactive).
 function toggleLyricsClickThrough() {
   const next = !lyricsSettings.clickThrough;
-  lyricsHit = false;
   updateLyricsSettings({ clickThrough: next });
   if (!lyricsWindow || lyricsWindow.isDestroyed()) return;
   if (next) {
@@ -1386,10 +1465,6 @@ function toggleLyricsClickThrough() {
     return;
   }
   if (!lyricsWindow.isVisible()) lyricsWindow.show();
-  // 풀자마자 잡을 수 있게 우선 마우스를 통째로 받는다. 커서가 상호작용 요소 밖에 있으면 렌더러가
-  // 첫 mousemove에서 lyrics:hit(false)를 보내 통과 모드로 되돌린다 (히트 알림 왕복을 기다리지 않아도 된다).
-  lyricsHit = true;
-  applyLyricsClickThrough();
   lyricsWindow.focus();
 }
 
@@ -1616,8 +1691,6 @@ function beginLyricsDrag() {
   lyricsDragOffset = { x: cursor.x - bounds.x, y: cursor.y - bounds.y };
   clearInterval(lyricsDragTimer2);
   setLyricsDragging(true);
-  lyricsHit = true; // 드래그 중에는 커서가 박스 밖으로 살짝 나가도 마우스를 계속 받는다
-  applyLyricsClickThrough();
   lyricsDragTimer2 = setInterval(() => {
     if (!lyricsWindow || lyricsWindow.isDestroyed() || !lyricsDragOffset) return endLyricsDrag();
     const c = screen.getCursorScreenPoint();
@@ -1654,8 +1727,6 @@ function beginLyricsResize(edge) {
   const b0 = lyricsWindow.getBounds();
   clearInterval(lyricsResizeTimer);
   setLyricsDragging(true);
-  lyricsHit = true;
-  applyLyricsClickThrough();
   const clamp = (v, min, max) => Math.min(max, Math.max(min, Math.round(v)));
   lyricsResizeTimer = setInterval(() => {
     if (!lyricsWindow || lyricsWindow.isDestroyed()) return endLyricsResize();
@@ -2524,7 +2595,7 @@ app.whenReady().then(async () => {
   loadInitialAudioState();
   loadLyricsOffsets();
   loadLyricsPresets();
-  // 가사 저장소(게스트 로컬 재생목록 곡만) + 자동 싱크(음성 인식 실행 파일·모델이 있을 때만)
+  // 가사 저장소(게스트 로컬 재생목록 곡만 — 연결 정보로) + 자동 싱크(음성 인식 실행 파일·모델이 있을 때만)
   lyricsStore = new LyricsStore(path.join(app.getPath('userData'), 'lyrics-store'));
   const savedLists = loadPlaylists();
   lyricsStore.load(localListIds(savedLists));
@@ -2623,7 +2694,15 @@ app.whenReady().then(async () => {
   ipcMain.handle('lyrics:settings:get', () => lyricsSettings);
   ipcMain.handle('lyrics:settings:save', (_event, settings) => updateLyricsSettings(settings));
   ipcMain.handle('lyrics:settings:reset', () => updateLyricsSettings(DEFAULT_LYRICS_SETTINGS));
-  ipcMain.handle('lyrics:data:get', () => lyricsData);
+  ipcMain.handle('lyrics:data:get', () => shownLyricsData());
+  // 재생목록 세부 정보: 이 재생목록 곡의 가사 저장 용량 / 지우기
+  ipcMain.handle('lyrics-storage:usage', (_event, listId) => (lyricsStore ? lyricsStore.listUsage(String(listId || '')) : null));
+  ipcMain.handle('lyrics-storage:clear', (_event, listId) => {
+    if (!lyricsStore) return null;
+    const removed = lyricsStore.clearList(String(listId || ''));
+    for (const vid of removed) { if (vid !== lyricsState.id) syncMeta.delete(vid); } // 지금 곡은 들으며 다시 저장된다
+    return { removed: removed.length };
+  });
   ipcMain.handle('lyrics:offset:get', () => currentLyricsOffset());
   ipcMain.on('lyrics:prefetch', (_event, info) => { prefetchLyrics(info).catch(() => {}); });
   ipcMain.handle('lyrics:presets:list', () => presetNames());
@@ -2649,10 +2728,6 @@ app.whenReady().then(async () => {
   ipcMain.handle('lyrics:theme:get', () => appTheme); // 창이 뜬 뒤 스스로 가져간다 (did-finish-load 시점엔 아직 isLoading일 수 있다)
   ipcMain.on('lyrics:drag', (_event, flag) => { if (flag) beginLyricsDrag(); else endLyricsDrag(); });
   ipcMain.on('lyrics:resize', (_event, edge) => { if (edge) beginLyricsResize(String(edge)); else endLyricsResize(); });
-  ipcMain.on('lyrics:hit', (_event, flag) => {
-    lyricsHit = !!flag;
-    applyLyricsClickThrough();
-  });
   // 플로팅 창의 재생 컨트롤 → 메인 창. seek는 0~1 비율, volume은 0~100 값을 함께 넘긴다.
   ipcMain.on('lyrics:control', (_event, action, value) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;

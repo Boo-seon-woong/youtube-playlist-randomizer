@@ -1653,6 +1653,65 @@ body.seeking #progress-fill::after {
 
 /* ── 가사 검색 모달 (메인 창) ── */
 
+/* 재생목록 세부 정보 */
+#pl-detail-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+#pl-detail-modal {
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 80px);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border: 1px solid var(--panel-active);
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5);
+}
+#pl-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#pl-detail-head h2 { font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pl-detail-close {
+  flex: 0 0 auto; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
+  border: none; border-radius: 50%; background: none; color: var(--text-sub); cursor: pointer;
+}
+#pl-detail-close:hover { color: var(--text); background: var(--panel-hover); }
+#pl-detail-close svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#pl-detail-body { overflow-y: auto; min-height: 0; }
+#pl-detail-body h3 { margin: 18px 0 4px; font-size: 14px; font-weight: 700; }
+#pl-detail-body h4 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--text-sub); }
+.pd-sub { margin-top: 4px; font-size: 12px; color: var(--text-dim); word-break: break-all; }
+.pd-note { font-size: 12px; color: var(--text-sub); line-height: 1.5; }
+.pd-list { list-style: none; margin: 0; padding: 0; }
+.pd-song { display: flex; align-items: center; gap: 10px; padding: 5px 4px; border-radius: 6px; }
+.pd-song:hover { background: var(--panel-hover); }
+.pd-song img { width: 48px; height: 27px; object-fit: cover; border-radius: 4px; flex: 0 0 auto; }
+.pd-meta { flex: 1; min-width: 0; }
+.pd-title, .pd-author { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pd-title { font-size: 13px; }
+.pd-author { font-size: 11px; color: var(--text-dim); }
+.pd-btn {
+  flex: 0 0 auto;
+  margin-top: 8px;
+  padding: 5px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.pd-song .pd-btn { margin-top: 0; }
+.pd-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.pd-btn.danger:hover:not(:disabled) { border-color: #ff6b6b; color: #ff6b6b; }
+.pd-btn:disabled { opacity: 0.4; cursor: default; }
+
 #lyrics-search-backdrop {
   position: fixed;
   inset: 0;
@@ -1855,7 +1914,7 @@ body.seeking #progress-fill::after {
   z-index: 2; /* 폴백 웹뷰(z 2)보다 DOM 뒤라 위에 그려지고, 곡 구성/검색 패널(z 3) 아래 */
   overflow: hidden;
   pointer-events: none; /* 영상 클릭·유튜브 컨트롤은 그대로 통과 */
-  background: linear-gradient(90deg, rgba(0, 0, 0, 0) 38%, rgba(0, 0, 0, 0.5) 66%, rgba(0, 0, 0, 0.72) 100%);
+  background: linear-gradient(90deg, rgba(0, 0, 0, 0) 12%, rgba(0, 0, 0, 0.45) 50%, rgba(0, 0, 0, 0.72) 100%);
 }
 
 #lyrics-overlay-viewport {
@@ -1863,14 +1922,14 @@ body.seeking #progress-fill::after {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 54%;
+  width: 84%; /* 긴 줄도 한 줄로 — 가로 약 80%까지 쓴다(사용자 요청). 예전 54%에선 줄이 두세 줄로 꺾였다 */
   overflow: hidden;
 }
 
 #lyrics-overlay-list {
   position: absolute;
   left: 0;
-  right: 5%;
+  right: 4%;
   top: 0;
   margin: 0;
   padding: 0;
@@ -1911,6 +1970,8 @@ body.seeking #progress-fill::after {
 
 /* 글꼴·크기는 디자인 설정(가사 보기)에서 — --lv-font / --lv-scale 는 renderer가 documentElement에 건다 */
 #lyrics-overlay-list { font-family: var(--lv-font, inherit); }
+/* 한 줄은 한 줄로 — 여러 줄로 꺾지 않는다. 그래도 넘치면(아주 긴 줄·큰 글씨) 끝을 말줄임 */
+.lo-main, .lo-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .lo-main {
   font-size: calc(clamp(18px, 2.4vw, 38px) * var(--lv-scale, 1));
@@ -2697,20 +2758,19 @@ body.immersive #fs-exit-btn.reveal {
   color: var(--text-dim);
 }
 
-/* 가사 종류 표시 — 플레이어 오른쪽 위, 마우스를 움직일 때만 잠깐 (전체화면에선 ✕ 버튼 왼쪽) */
+/* 가사 정보 표시 — 플레이어 왼쪽 위, 커서가 그 근처에서 움직일 때만 잠깐 (renderer.js LYRICS_KIND_ZONE) */
 #lyrics-kind {
   position: absolute;
   top: 10px;
-  right: 12px;
+  left: 12px;
   z-index: 6;
-  max-width: min(360px, 70%);
-  padding: 5px 10px 6px;
+  max-width: min(420px, 80%);
+  padding: 6px 10px 7px;
   border-radius: 10px;
-  background: rgba(0, 0, 0, 0.62);
+  background: rgba(0, 0, 0, 0.66);
   color: rgba(255, 255, 255, 0.92);
   font-size: 11px;
-  line-height: 1.45;
-  text-align: right;
+  line-height: 1.5;
   pointer-events: none;
   opacity: 0;
   transform: translateY(-4px);
@@ -2722,13 +2782,12 @@ body.immersive #fs-exit-btn.reveal {
   transform: none;
 }
 
-#lk-sync {
-  color: rgba(255, 255, 255, 0.66);
-}
+.lk-row { display: flex; gap: 8px; }
+.lk-label { flex: 0 0 auto; min-width: 52px; color: rgba(255, 255, 255, 0.5); }
 
 body.immersive #lyrics-kind {
   top: 12px;
-  right: 64px;
+  left: 14px;
 }
 
 #lyrics-delete-btn {

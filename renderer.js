@@ -104,6 +104,7 @@ const PERSON_SVG = '<svg viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a
 const REFRESH_SVG = '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>';
 const LOGOUT_SVG = '<svg viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>';
 const LIST_PLUS_SVG = '<svg viewBox="0 0 24 24"><path d="M3 6h13M3 12h13M3 18h7M18 15v6M15 18h6"/></svg>';
+const INFO_SVG = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>';
 const LIST_SVG = '<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>';
 
 // "https://www.youtube.com/playlist?list=PL..." / "watch?v=...&list=PL..." / raw ID
@@ -254,7 +255,9 @@ document.addEventListener('fullscreenchange', () => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !lyricsSearchBackdrop.hidden) {
+  if (e.key === 'Escape' && !plDetailBackdrop.hidden) {
+    closePlaylistDetail();
+  } else if (e.key === 'Escape' && !lyricsSearchBackdrop.hidden) {
     closeLyricsSearch();
   } else if (e.key === 'Escape' && !soundBackdrop.hidden) {
     closeSoundPanel();
@@ -860,7 +863,17 @@ async function playSources(listIds, shuffle, preset, info) {
         if (shuffle) queue.splice(queueIndex + 1 + Math.floor(Math.random() * (queue.length - queueIndex)), 0, it.id);
         else queue.push(it.id);
       }
-      sources.push({ listId, firstId: retry.items[0].id, lastId: retry.items[retry.items.length - 1].id, total: retry.items.length, cont: retry.cont, seen: new Set(retry.items.map((it) => it.id)) });
+      const retrySrc = { listId, firstId: retry.items[0].id, lastId: retry.items[retry.items.length - 1].id, total: retry.items.length, cont: retry.cont, seen: new Set(retry.items.map((it) => it.id)), tailDone: !retry.cont };
+      if (!retry.cont) {
+        for (const it of addedTail(listId, retrySrc.seen)) {
+          remember(it);
+          trackSource.set(it.id, listId);
+          queue.push(it.id);
+          retrySrc.total += 1;
+          total += 1;
+        }
+      }
+      sources.push(retrySrc);
       total += retry.items.length;
       renderQueue();
     }
@@ -897,6 +910,19 @@ async function playSources(listIds, shuffle, preset, info) {
         total += batch.length;
         renderQueue();
         src.cont = more.cont;
+      }
+      // 이어받기가 도중에 실패했어도 내가 더한 곡은 붙인다(예전엔 마지막 페이지를 받아야만 붙었다)
+      if (!src.tailDone) {
+        src.tailDone = true;
+        const tail = addedTail(src.listId, src.seen);
+        for (const it of tail) {
+          remember(it);
+          src.seen.add(it.id);
+          trackSource.set(it.id, src.listId);
+          if (shuffle) queue.splice(queueIndex + 1 + Math.floor(Math.random() * (queue.length - queueIndex)), 0, it.id);
+          else queue.push(it.id);
+        }
+        if (tail.length) { src.total += tail.length; total += tail.length; renderQueue(); }
       }
     }
     if (token !== loadToken) return;
@@ -1115,7 +1141,7 @@ function renderQueue() {
 
     const del = document.createElement('button');
     del.className = 'q-del';
-    del.title = '대기열에서 삭제';
+    del.title = '대기열에서만 빼기 (이번 재생만 — 재생목록은 그대로)';
     del.innerHTML = TRASH_SVG;
     del.onclick = (e) => {
       e.stopPropagation();
@@ -1132,24 +1158,25 @@ function renderQueue() {
       e.preventDefault();
       e.stopPropagation();
       const item = { id, title: (info && info.title) || id, author: (info && info.author) || '', seconds: durationCache.get(id) || 0 };
+      // 대기열 편집(이번 재생만)과 재생목록 편집(내 편집 — 저장되어 다음 재생·재시작에도 유지)은 다른 작업이다 — 메뉴에서 나눠 보인다
       const entries = [
-        { svg: LIST_PLUS_SVG, label: '재생목록에 추가…', action: () => openAddToPlaylistMenu(item, null, { x: e.clientX, y: e.clientY }) },
+        { svg: LIST_PLUS_SVG, label: '재생목록에 더하기 (저장됨)…', action: () => openAddToPlaylistMenu(item, null, { x: e.clientX, y: e.clientY }) },
       ];
       const src = localPlaylist(trackSource.get(id));
       if (src) {
         entries.push({
           svg: MINUS_SVG,
-          label: `"${src.name}"에서 빼기 (앱 안에서만)`,
+          label: `재생목록 "${src.name}"에서 빼기 (저장됨)`,
           action: () => {
             removeFromLocalPlaylist(src, id);
             trackSource.delete(id);
             const at = queue.indexOf(id);
             if (at >= 0 && at !== queueIndex) removeFromQueue(at);
-            showToast(`"${src.name}"에서 뺐습니다`);
+            showToast(`재생목록 "${src.name}"에서 뺐습니다 — 다음에 틀어도 빠져 있습니다 (우클릭 → 세부 정보에서 되돌리기)`);
           },
         });
       }
-      entries.push({ svg: TRASH_SVG, label: '대기열에서 삭제', action: () => { const at = queue.indexOf(id); if (at >= 0) removeFromQueue(at); } });
+      entries.push('-', { svg: TRASH_SVG, label: '대기열에서만 빼기 (이번 재생만)', action: () => { const at = queue.indexOf(id); if (at >= 0) removeFromQueue(at); } });
       openCtxMenu(e.clientX, e.clientY, entries);
     };
     if (unplayableIds.has(id)) decorateUnplayable(li);
@@ -1227,7 +1254,7 @@ function normalizeItems(raw) {
   return (raw || []).map((it) => {
     if (it.type === 'folder') return { ...it, items: normalizeItems(it.items) };
     return it.type ? it : { type: 'playlist', ...it };
-  });
+  }).filter((it) => it.type === 'folder' || it.listId); // 링크를 입력하기 전에 저장된 '새 재생목록' 자리는 버린다
 }
 
 function findLocation(item, arr = playlists, folder = null) {
@@ -1311,6 +1338,163 @@ function removeFromLocalPlaylist(pl, id) {
   if (pl.count != null) pl.count = Math.max(0, pl.count - 1);
   persistAndRender();
 }
+
+// 뺀 곡 되살리기 (내 편집에서 그 기록만 지운다 — 다음 재생부터 원본대로 다시 들어온다)
+function restoreRemoved(pl, id) {
+  const e = pl.edits;
+  if (!e) return;
+  e.removed = e.removed.filter((x) => x !== id);
+  if (pl.count != null) pl.count += 1;
+  if (!e.added.length && !e.removed.length) delete pl.edits;
+  persistAndRender();
+}
+
+// ── 재생목록 세부 정보 (사이드바 우클릭): 내 편집(더한 곡·뺀 곡) 조회·되돌리기 + 이 재생목록 곡의 가사 저장 용량·지우기 ──
+const plDetailBackdrop = document.getElementById('pl-detail-backdrop');
+const plDetailBody = document.getElementById('pl-detail-body');
+let plDetailFor = null;
+
+function formatBytes(n) {
+  if (!(n > 0)) return '0 KB';
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
+}
+
+function closePlaylistDetail() {
+  plDetailBackdrop.hidden = true;
+  plDetailFor = null;
+}
+
+function detailSongRow(id, info, buttonLabel, buttonTitle, onClick) {
+  const li = document.createElement('li');
+  li.className = 'pd-song';
+  const thumb = document.createElement('img');
+  thumb.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+  thumb.loading = 'lazy';
+  const meta = document.createElement('div');
+  meta.className = 'pd-meta';
+  const t = document.createElement('div');
+  t.className = 'pd-title';
+  t.textContent = (info && info.title) || id;
+  const a = document.createElement('div');
+  a.className = 'pd-author';
+  a.textContent = (info && info.author) || '';
+  meta.append(t, a);
+  const btn = document.createElement('button');
+  btn.className = 'pd-btn';
+  btn.textContent = buttonLabel;
+  btn.title = buttonTitle;
+  btn.onclick = onClick;
+  li.append(thumb, meta, btn);
+  return { li, t, a };
+}
+
+async function openPlaylistDetail(pl) {
+  plDetailFor = pl;
+  plDetailBackdrop.hidden = false;
+  const body = plDetailBody;
+  body.replaceChildren();
+  document.getElementById('pl-detail-title').textContent = pl.name;
+  const sub = document.createElement('p');
+  sub.className = 'pd-sub';
+  sub.textContent = `${pl.count != null ? `${pl.count}곡 · ` : ''}${pl.url || ''}`;
+  body.append(sub);
+
+  // 내 편집
+  const e = pl.edits || { added: [], removed: [] };
+  const editHead = document.createElement('h3');
+  editHead.textContent = `내 편집 — 더한 곡 ${e.added.length} · 뺀 곡 ${e.removed.length}`;
+  const editNote = document.createElement('p');
+  editNote.className = 'pd-note';
+  editNote.textContent = '이 앱에만 저장되어 재생·재시작 때마다 원본 위에 적용됩니다(원본 유튜브 재생목록은 그대로). 대기열에서만 뺀 곡은 여기 남지 않습니다.';
+  body.append(editHead, editNote);
+  if (e.added.length) {
+    const h = document.createElement('h4');
+    h.textContent = '더한 곡';
+    const ul = document.createElement('ul');
+    ul.className = 'pd-list';
+    for (const it of e.added) {
+      ul.append(detailSongRow(it.id, it, '빼기', '내가 더한 곡을 이 재생목록에서 다시 뺍니다', () => {
+        removeFromLocalPlaylist(pl, it.id);
+        if (!pl.edits.added.length && !pl.edits.removed.length) { delete pl.edits; persistAndRender(); }
+        openPlaylistDetail(pl);
+      }).li);
+    }
+    body.append(h, ul);
+  }
+  if (e.removed.length) {
+    const h = document.createElement('h4');
+    h.textContent = '뺀 곡 (원본에 있지만 이 앱에서는 빠짐)';
+    const ul = document.createElement('ul');
+    ul.className = 'pd-list';
+    const missing = [];
+    for (const id of e.removed) {
+      const info = titleCache.get(id);
+      const row = detailSongRow(id, info, '되살리기', '이 곡을 다시 재생목록에 넣습니다(원본대로)', () => {
+        restoreRemoved(pl, id);
+        openPlaylistDetail(pl);
+      });
+      if (!info) missing.push({ id, row });
+      ul.append(row.li);
+    }
+    body.append(h, ul);
+    // 제목을 모르는 곡은 영상 정보로 채운다
+    if (missing.length) {
+      window.titles.fetch(missing.map((m) => m.id)).then((map) => {
+        for (const m of missing) {
+          const info = map && map[m.id];
+          if (!info) continue;
+          titleCache.set(m.id, info);
+          m.row.t.textContent = info.title || m.id;
+          m.row.a.textContent = info.author || '';
+        }
+      }).catch(() => {});
+    }
+  }
+  if (e.added.length || e.removed.length) {
+    const reset = document.createElement('button');
+    reset.className = 'pd-btn danger';
+    reset.textContent = '내 편집 모두 지우기 (원본 그대로로)';
+    reset.onclick = () => {
+      delete pl.edits;
+      persistAndRender();
+      showToast('내 편집을 지우고 원본 그대로로 되돌렸습니다');
+      openPlaylistDetail(pl);
+    };
+    body.append(reset);
+  }
+
+  // 가사 저장 용량
+  const lyHead = document.createElement('h3');
+  lyHead.textContent = '가사 저장';
+  const lyInfo = document.createElement('p');
+  lyInfo.className = 'pd-note';
+  lyInfo.textContent = '계산 중…';
+  const lyBtn = document.createElement('button');
+  lyBtn.className = 'pd-btn danger';
+  lyBtn.textContent = '이 재생목록의 가사 지우기';
+  lyBtn.disabled = true;
+  body.append(lyHead, lyInfo, lyBtn);
+  let usage = null;
+  try { usage = await window.lyricsStorage.usage(pl.listId); } catch {}
+  if (plDetailFor !== pl) return;
+  if (!usage) { lyInfo.textContent = '가사 저장 정보를 읽지 못했습니다'; return; }
+  lyInfo.textContent = `이 재생목록 곡 ${usage.songs}곡의 가사 연결 정보·싱크가 ${formatBytes(usage.bytes)}를 차지합니다`
+    + (usage.shared ? ` (그중 ${usage.shared}곡은 다른 재생목록에도 있음)` : '')
+    + ` · 전체 ${formatBytes(usage.totalBytes)} / 한도 ${formatBytes(usage.limitBytes)}`;
+  lyBtn.disabled = !usage.songs;
+  lyBtn.onclick = async () => {
+    lyBtn.disabled = true;
+    let r = null;
+    try { r = await window.lyricsStorage.clear(pl.listId); } catch {}
+    showToast(r ? `가사 ${r.removed}곡을 지웠습니다 — 다음에 들을 때 다시 찾습니다` : '가사를 지우지 못했습니다');
+    if (plDetailFor === pl) openPlaylistDetail(pl);
+  };
+}
+
+document.getElementById('pl-detail-close').addEventListener('click', closePlaylistDetail);
+plDetailBackdrop.addEventListener('click', (e) => { if (e.target === plDetailBackdrop) closePlaylistDetail(); });
 
 function editsSummary(pl) {
   const e = pl && pl.edits;
@@ -1493,7 +1677,10 @@ function openCtxMenu(x, y, entries) {
     const label = document.createElement('span');
     label.textContent = entry.label;
     btn.appendChild(label);
-    btn.onclick = () => {
+    btn.onclick = (ev) => {
+      // 문서의 click → closeCtxMenu로 번지지 않게 — 항목이 새 메뉴를 여는 경우(대기열 '재생목록에 추가…') 그 메뉴가
+      // 같은 클릭에 바로 닫혀, 고를 수 없으니 곡이 재생목록에 더해지지 않았다(사용자 신고: 내 편집이 하나도 적용 안 됨)
+      ev.stopPropagation();
       closeCtxMenu();
       entry.action();
     };
@@ -1520,12 +1707,25 @@ function createFolder(arr, index) {
   persistAndRender();
 }
 
-// 목록 빈 공간 우클릭 → 최상위에 새 폴더
+// 새 재생목록을 arr의 index 자리(생략 시 맨 뒤)에 — 우클릭한 위치에 바로 이름·링크 입력란을 연다(예전엔 늘 맨 위 목록 끝에 생겼다).
+// 링크를 넣고 저장하기 전까지는 자리만 있고, 취소하면 자리째 지운다.
+let newPlaylistItem = null;
+function createPlaylistAt(arr, index) {
+  if (newPlaylistItem) removeItem(newPlaylistItem); // 입력 중이던 다른 새 자리는 버린다
+  const pl = { type: 'playlist', name: '', url: '', listId: '' };
+  arr.splice(index == null ? arr.length : index, 0, pl);
+  newPlaylistItem = pl;
+  editingItem = pl;
+  renderList();
+}
+
+// 목록 빈 공간 우클릭 → 최상위에 새 폴더·새 재생목록
 listEl.addEventListener('contextmenu', (e) => {
   if (e.target !== listEl) return;
   e.preventDefault();
   e.stopPropagation();
   openCtxMenu(e.clientX, e.clientY, [
+    { svg: LIST_PLUS_SVG, label: '새 재생목록', action: () => createPlaylistAt(playlists) },
     { svg: PLUS_SVG, label: '새 폴더', action: () => createFolder(playlists) },
   ]);
 });
@@ -1601,7 +1801,7 @@ function applyLyricsFont(fontFamily) {
   document.documentElement.style.setProperty('--lv-font', LYRIC_FONT_STACKS[fontFamily] || LYRIC_FONT_STACKS.default);
 }
 
-lvScale.addEventListener('input', () => applyLyricsView({ ...lyricsView, scale: Number(lvScale.value) }));
+lvScale.addEventListener('input', () => { applyLyricsView({ ...lyricsView, scale: Number(lvScale.value) }); if (lyricsViewOn) fitLyricLines(); });
 lvScale.addEventListener('change', saveSettings);
 
 // settings.json은 테마 3색 + 마스터 볼륨 + 패널 레이아웃 + 가사 보기 글꼴/크기를 한 객체로 저장한다
@@ -2419,7 +2619,7 @@ function openAddToPlaylistMenu(item, anchor, at) {
     label: p.name,
     action: () => {
       addToLocalPlaylist(p, item);
-      showToast(`"${p.name}"에 더했습니다 (앱 안에서만 — 원본은 그대로)`);
+      showToast(`재생목록 "${p.name}"에 더했습니다 — 다음에 틀어도 들어 있습니다 (원본 유튜브 재생목록은 그대로)`);
     },
   }));
   if (accounts.length) {
@@ -2818,6 +3018,7 @@ function buildEditForm(item) {
   cancelBtn.type = 'button';
   cancelBtn.textContent = '취소';
   cancelBtn.onclick = () => {
+    if (item === newPlaylistItem) { removeItem(item); newPlaylistItem = null; }
     editingItem = null;
     renderList();
   };
@@ -2848,6 +3049,7 @@ function buildEditForm(item) {
       item.listId = listId;
     }
     item.name = name;
+    if (item === newPlaylistItem) newPlaylistItem = null;
     editingItem = null;
     persistAndRender();
     fetchMissingMeta();
@@ -2923,6 +3125,14 @@ function buildPlaylistRow(pl, depth) {
       entries.push(
         '-',
         {
+          svg: LIST_PLUS_SVG,
+          label: '바로 아래에 새 재생목록',
+          action: () => {
+            const loc = findLocation(pl);
+            createPlaylistAt(loc.arr, loc.index + 1);
+          },
+        },
+        {
           svg: FOLDER_SVG,
           label: '같은 위치에 새 폴더',
           action: () => {
@@ -2930,6 +3140,8 @@ function buildPlaylistRow(pl, depth) {
             createFolder(loc.arr, loc.index + 1);
           },
         },
+        '-',
+        { svg: INFO_SVG, label: '세부 정보 (내 편집 · 가사 용량)', action: () => openPlaylistDetail(pl) },
         { svg: PENCIL_SVG, label: '이름/링크 수정', action: () => { editingItem = pl; renderList(); } },
         { svg: TRASH_SVG, label: '삭제', action: () => { removeItem(pl); persistAndRender(); } }
       );
@@ -2995,6 +3207,14 @@ function buildFolderRow(folder, depth) {
       { svg: PLAY_SVG, label: '폴더 전체 재생', action: () => playFolder(folder, false) },
       { svg: SHUFFLE_SVG, label: '폴더 전체 셔플 재생', action: () => playFolder(folder, true) },
       '-',
+      {
+        svg: LIST_PLUS_SVG,
+        label: '이 폴더 안에 새 재생목록',
+        action: () => {
+          folder.open = true;
+          createPlaylistAt(folder.items);
+        },
+      },
       {
         svg: PLUS_SVG,
         label: '이 폴더 안에 새 폴더',
@@ -3286,15 +3506,27 @@ function renderLyricsView() {
   let msg = '';
   if (!lyricsPublishedState.id) msg = '재생 중인 곡이 없습니다';
   else if (!lyricsViewData) msg = '가사를 찾는 중…';
+  else if (lyricsViewData.connecting) msg = '가사 연결 중…';
   else if (lyricsViewData.unavailable || lines.length === 0) msg = '가사를 찾지 못했습니다';
   lyricsViewMsg.textContent = msg;
   lyricsViewMsg.hidden = !msg;
+  fitLyricLines();
   if (plain) {
     for (const li of lyricsViewList.children) li.className = `lo-block plain${li.dataset.foreign ? ' foreign' : ''}`;
     lyricsPlainScroll = lyricsViewport.clientHeight * 0.18;
     applyPlainScroll();
   }
   tickLyricsView(true);
+}
+
+// 한 줄은 한 줄로(가로 약 80%까지) — 그래도 넘치는 긴 줄은 그 줄만 글씨를 줄여 맞춘다(말줄임으로 글자를 잃지 않게)
+function fitLyricLines() {
+  const els = [...lyricsViewList.querySelectorAll('.lo-main, .lo-sub')];
+  for (const el of els) el.style.fontSize = '';
+  // 읽기를 모두 끝낸 뒤 쓴다(읽기·쓰기를 번갈아 하면 줄마다 레이아웃을 다시 계산한다)
+  const fixes = els.map((el) => (el.clientWidth && el.scrollWidth - el.clientWidth > 1
+    ? [el, parseFloat(getComputedStyle(el).fontSize) * el.clientWidth / el.scrollWidth] : null)).filter(Boolean);
+  for (const [el, size] of fixes) el.style.fontSize = `${Math.max(10, Math.floor(size * 10) / 10)}px`;
 }
 
 function tickLyricsView(force) {
@@ -3342,53 +3574,67 @@ function updateTranslatedBadges() {
   npTrBadge.title = tip;
 }
 
-// ── 가사 종류 표시: 싱크 가사/텍스트 가사 · 번역 출처 · 자동 싱크 상태를 플레이어 오른쪽 위에 작게 ──
-// 마우스를 움직일 때만 잠깐 보인다(전체화면의 ✕처럼). 플로팅 창에는 띄우지 않는다(사용자 명세).
+// ── 가사 정보 표시: 출처·시간 맞춤(싱크)·번역·저장 여부를 플레이어 왼쪽 위에 작게 ──
+// 커서가 그 근처(왼쪽 위 구석)에서 움직일 때만 잠깐 보인다 — 화면 아무 데서나 마우스를 움직일 때마다 뜨면 거슬린다(사용자 지적).
+// 항목마다 이름표(가사·시간 맞춤·번역·저장)를 붙여 무슨 뜻인지 바로 읽히게 한다. 플로팅 창에는 띄우지 않는다(사용자 명세).
 const lyricsKindEl = document.getElementById('lyrics-kind');
-const lkMain = document.getElementById('lk-main');
-const lkSync = document.getElementById('lk-sync');
 let lyricsKindTimer = null;
 const LYRIC_SOURCE_LABELS = { alsong: '알송', lrclib: 'LRCLIB', netease: 'NetEase', bugs: 'Bugs', utaten: 'utaten', genius: 'Genius', uta5: 'uta5', desc: '영상 설명란', user: '직접 입력' };
+const LYRICS_KIND_ZONE = { w: 340, h: 160 }; // 이 구석 안에서 커서가 움직일 때만 보인다
 
-function lyricsKindText(d) {
+// 반환: [[이름표, 내용], …] (곡이 없으면 null)
+function lyricsKindRows(d) {
   if (!lyricsPublishedState.id) return null;
-  if (!d) return { main: '가사 찾는 중…', sync: '' };
-  if (d.unavailable) return { main: d.deleted ? '가사 삭제됨' : d.mismatch ? '소리와 맞는 가사를 찾지 못함' : '가사 없음', sync: '' };
-  const text = d.origin === 'text' || d.plain;
+  if (!d) return [['가사', '찾는 중… (가사 사이트 검색)']];
+  if (d.connecting) return [['가사', '연결 중… (저장해 둔 가사 정보로 바로 불러오는 중)']];
+  if (d.unavailable) return [['가사', d.deleted ? '삭제함' : d.mismatch ? '소리와 맞는 가사를 찾지 못함' : '찾지 못함']];
   const src = LYRIC_SOURCE_LABELS[d.source] || d.source || '';
+  const kind = d.timeline ? '설명란 곡 목록(타임라인)' : d.origin === 'text' || d.plain ? '텍스트 가사 — 시각 정보 없음' : '싱크 가사 — 줄마다 시각 있음';
   const firstLines = (d.baseLines || d.lines || []).map((l) => String(l.text || '').split('\n')[0]).join(' ');
-  const koreanSong = /[\uac00-\ud7a3]/.test(firstLines);
   let tr;
-  if (d.machineTranslated) tr = d.translatedBy === 'web' ? '웹 번역' : '내장 모델 번역';
-  else if (koreanSong) tr = '한국어 가사';
-  else if (d.hasKorean) tr = '번역 포함';
-  else if (String(d.augmented || '').startsWith('pron')) tr = '번역 없음 · 발음 표기';
+  if (d.machineTranslated) tr = d.translatedBy === 'web' ? '웹 번역(Bing·구글)으로 옮김' : '내장 모델로 번역';
+  else if (/[가-힣]/.test(firstLines)) tr = '한국어 가사 (번역 불필요)';
+  else if (d.hasKorean) tr = '가사에 한국어 번역이 들어 있음';
+  else if (String(d.augmented || '').startsWith('pron')) tr = '번역 없음 · 한글 발음만 붙임';
   else tr = '번역 없음';
   const s = d.sync || {};
   const pct = Math.round((s.progress || 0) * 100);
   let sync;
   switch (s.kind) {
-    case 'timeline': sync = '설명란에 적힌 시각'; break;
-    case 'rough': sync = lyricsSettings.autoSync ? '대략 싱크 — 소리로 맞추는 중' : '대략 싱크(같은 간격)'; break;
-    case 'auto-partial': sync = `자동 싱크 계산 중 ${pct}%`; break;
-    case 'auto': sync = s.replacedDb ? '자동 싱크 (원본 싱크가 어긋나 교체)' : '자동 싱크 완료'; break;
-    case 'db-shifted': sync = `원본 싱크 · 소리로 ${s.shiftMs > 0 ? '+' : ''}${((s.shiftMs || 0) / 1000).toFixed(1)}초 보정`; break;
-    case 'db-verified': sync = '원본 싱크 · 소리로 확인됨'; break;
-    default: sync = s.verdict === 'mismatch' ? '원본 싱크 · 소리와 다를 수 있음' : '원본 싱크';
+    case 'timeline': sync = '설명란에 적힌 시각 그대로'; break;
+    case 'rough': sync = lyricsSettings.autoSync ? '대략(같은 간격) — 소리를 들어 맞추는 중' : '대략(같은 간격으로 배치)'; break;
+    case 'auto-partial': sync = `소리를 들어 맞추는 중 ${pct}%`; break;
+    case 'auto': sync = s.replacedDb ? '소리로 맞춤 완료 (원래 시각이 어긋나 교체)' : '소리로 맞춤 완료'; break;
+    case 'db-shifted': sync = `원래 시각을 소리에 맞춰 ${s.shiftMs > 0 ? '+' : ''}${((s.shiftMs || 0) / 1000).toFixed(1)}초 옮김`; break;
+    case 'db-verified': sync = '원래 시각 · 소리로 확인함'; break;
+    default: sync = s.verdict === 'mismatch' ? '원래 시각 · 소리와 다를 수 있음' : '원래 시각 (아직 소리로 확인 전)';
   }
-  if (d.fromStore) sync += ' · 저장됨';
-  return { main: `${d.timeline ? '타임라인' : text ? '텍스트 가사' : '싱크 가사'}${src ? ` (${src})` : ''} · ${tr}`, sync };
+  const rows = [['가사', `${kind}${src ? ` · 출처 ${src}` : ''}`], ['시간 맞춤', sync], ['번역', tr]];
+  if (d.fromStore) rows.push(['저장', '이 PC에 연결 정보가 있어 검색 없이 불러옴']);
+  return rows;
 }
 
 function paintLyricsKind() {
-  const t = lyricsKindText(lyricsViewData);
-  lkMain.textContent = t ? t.main : '';
-  lkSync.textContent = t ? t.sync : '';
-  lkSync.hidden = !(t && t.sync);
-  return !!t;
+  const rows = lyricsKindRows(lyricsViewData);
+  lyricsKindEl.replaceChildren(...(rows || []).map(([label, value]) => {
+    const row = document.createElement('div');
+    row.className = 'lk-row';
+    const l = document.createElement('span');
+    l.className = 'lk-label';
+    l.textContent = label;
+    const v = document.createElement('span');
+    v.textContent = value;
+    row.append(l, v);
+    return row;
+  }));
+  return !!rows;
 }
 
-function pokeLyricsKind() {
+function pokeLyricsKind(e) {
+  const r = lyricsKindEl.parentElement.getBoundingClientRect();
+  const x = e.clientX - r.left;
+  const y = e.clientY - r.top;
+  if (x < 0 || y < 0 || x > LYRICS_KIND_ZONE.w || y > LYRICS_KIND_ZONE.h) return;
   if (!paintLyricsKind()) return;
   lyricsKindEl.classList.add('show');
   clearTimeout(lyricsKindTimer);
@@ -3510,7 +3756,7 @@ document.getElementById('lyrics-search-form').addEventListener('submit', async (
     lyricsSearchResults.append(li);
   }
 });
-new ResizeObserver(() => { if (lyricsViewOn) tickLyricsView(true); }).observe(lyricsViewport);
+new ResizeObserver(() => { if (lyricsViewOn) { fitLyricLines(); tickLyricsView(true); } }).observe(lyricsViewport);
 window.lyricsOverlay.onData((data) => {
   lyricsViewData = data;
   updateTranslatedBadges();

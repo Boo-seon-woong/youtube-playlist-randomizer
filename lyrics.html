@@ -13,45 +13,48 @@
   <main id="lyrics-shell">
     <div id="lyrics-flash" hidden></div>
     <section id="lyrics-card" aria-live="polite">
-      <div id="lyrics-side" class="hit">
-        <div id="lyrics-cover-box" class="hit" title="드래그하여 창 이동 · 곡 정보는 가사 위에 표시">
+      <div id="lyrics-side">
+        <div id="lyrics-cover-box" title="끌어서 창 이동 · 누르면 끄기(오른쪽 위 ＋ 왼쪽 영상으로 다시 켜기)">
           <img id="lyrics-cover" alt="" />
           <div id="lyrics-video-wrap" hidden><div id="lyrics-video"></div><div id="lyrics-video-shield"></div></div>
         </div>
-        <div id="lyrics-progress-row" class="hit">
+        <div id="lyrics-progress-row">
           <span id="lyrics-elapsed">0:00</span>
           <div id="lyrics-progress-track" title="클릭한 지점으로 이동"><div id="lyrics-progress-fill"></div></div>
           <span id="lyrics-duration">0:00</span>
         </div>
-        <div id="lyrics-playback-controls" class="hit">
+        <div id="lyrics-playback-controls">
           <button id="lyrics-previous" title="이전 곡" aria-label="이전 곡">◀|</button>
           <button id="lyrics-pause" title="일시정지" aria-label="일시정지">Ⅱ</button>
           <button id="lyrics-next" title="다음 곡" aria-label="다음 곡">|▶</button>
           <button id="lyrics-volume" title="볼륨" aria-label="볼륨"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
         </div>
-        <div id="lyrics-volume-pop" class="hit" hidden>
+        <div id="lyrics-volume-pop" hidden>
           <input id="lyrics-volume-slider" type="range" min="0" max="100" step="1" title="마스터 볼륨" />
           <span id="lyrics-volume-value">100</span>
         </div>
       </div>
       <div id="lyrics-body">
-        <div id="lyrics-track" class="hit" title="드래그하여 창 이동">
+        <div id="lyrics-track" title="드래그하여 창 이동">
           <span id="lyrics-title" class="lyric-chip"></span>
           <span id="lyrics-artist" class="lyric-chip"></span>
           <span id="lyrics-tr-badge" class="lyric-chip" hidden>번역 결과</span>
           <span id="lyrics-plain-badge" class="lyric-chip" hidden>싱크 없음 · Alt+Z/X</span>
         </div>
-        <div id="lyrics-lines"></div>
+        <div id="lyrics-lines" title="누르면 가사 끄기(오른쪽 위 ＋ 가사로 다시 켜기)"></div>
         <!-- 왼쪽 사각형을 끄면 재생바·컨트롤이 여기로 옮겨 온다 (가사 아래 한 줄) -->
         <div id="lyrics-foot"></div>
       </div>
-      <div id="lyrics-actions" class="hit">
+      <div id="lyrics-actions">
+        <!-- 꺼 둔 객체 다시 켜기: 클릭 활성화 상태에서 커서가 창 위에 있을 때만 반투명하게 보인다 -->
+        <button id="lyrics-restore-cover" class="restore" title="왼쪽 영상 다시 켜기" hidden>＋ 왼쪽 영상</button>
+        <button id="lyrics-restore-lines" class="restore" title="가사 다시 켜기" hidden>＋ 가사</button>
         <button id="lyrics-grip" title="드래그하여 창 이동" aria-label="창 이동"><svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></button>
         <button id="lyrics-settings" title="가사 창 설정 (디자인 설정에서 조절)" aria-label="가사 창 설정"><svg viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/><path d="m19.4 15 .1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a2 2 0 1 1-4 0V19a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.8 12a1.7 1.7 0 0 0-1.2-1.7h-.2a2 2 0 1 1 0-4h.2A1.7 1.7 0 0 0 4.8 3.4l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10.5 0h.2a2 2 0 1 1 4 0v.2a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21.6 7h.2a2 2 0 1 1 0 4h-.2a1.7 1.7 0 0 0-1.2 2.9Z" transform="translate(-1 1.5) scale(.92)"/></svg></button>
       </div>
     </section>
 
-    <section id="lyrics-search-panel" class="hit" hidden>
+    <section id="lyrics-search-panel" hidden>
       <form id="lyrics-search-form">
         <input id="lyrics-search-title" type="text" placeholder="곡 제목" />
         <input id="lyrics-search-artist" type="text" placeholder="아티스트" />
@@ -63,10 +66,10 @@
     </section>
   </main>
   <!-- 테두리 크기 조절 손잡이(가장자리·모서리) — 잡고 끌면 main이 커서를 따라 창 크기를 바꾼다 -->
-  <div class="rz hit" data-edge="n"></div><div class="rz hit" data-edge="s"></div>
-  <div class="rz hit" data-edge="e"></div><div class="rz hit" data-edge="w"></div>
-  <div class="rz hit" data-edge="ne"></div><div class="rz hit" data-edge="nw"></div>
-  <div class="rz hit" data-edge="se"></div><div class="rz hit" data-edge="sw"></div>
+  <div class="rz" data-edge="n"></div><div class="rz" data-edge="s"></div>
+  <div class="rz" data-edge="e"></div><div class="rz" data-edge="w"></div>
+  <div class="rz" data-edge="ne"></div><div class="rz" data-edge="nw"></div>
+  <div class="rz" data-edge="se"></div><div class="rz" data-edge="sw"></div>
   <script src="lyrics.js"></script>
 </body>
 </html>

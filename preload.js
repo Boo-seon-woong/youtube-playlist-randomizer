@@ -50,6 +50,12 @@ contextBridge.exposeInMainWorld('lyrics', {
 
 });
 
+// 가사 저장소: 재생목록별 저장 용량·지우기 (재생목록 세부 정보)
+contextBridge.exposeInMainWorld('lyricsStorage', {
+  usage: (listId) => ipcRenderer.invoke('lyrics-storage:usage', listId),
+  clear: (listId) => ipcRenderer.invoke('lyrics-storage:clear', listId),
+});
+
 contextBridge.exposeInMainWorld('lyricsctl', {
   toggle: () => ipcRenderer.send('lyrics:toggle'),
 });
@@ -66,7 +72,6 @@ contextBridge.exposeInMainWorld('lyricsOverlay', {
   textOnlySearch: () => ipcRenderer.invoke('lyrics:text-only'), // 싱크 가사 무시하고 텍스트 가사만 다시 찾기
   openSettings: () => ipcRenderer.send('lyrics:settings:open'),
   closeSettings: () => ipcRenderer.send('lyrics:settings:close'),
-  setHit: (flag) => ipcRenderer.send('lyrics:hit', flag),
   drag: (flag) => ipcRenderer.send('lyrics:drag', flag),
   resize: (edge) => ipcRenderer.send('lyrics:resize', edge), // 테두리 끌어 크기 조절 시작('n'·'se' 등) / 끝('')
   onTheme: (callback) => ipcRenderer.on('lyrics:theme', (_event, theme) => callback(theme)),

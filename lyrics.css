@@ -41,8 +41,8 @@ button {
   padding: 8px;
 }
 
-/* 드래그로 창을 옮기는 동안에만 클릭(드래그) 히트박스 테두리를 보여준다 — 평소엔 완전히 투명해
-   어디를 잡을 수 있는지 알기 어렵기 때문. 밝은 배경에서도 보이도록 안팎에 어두운 선을 겹친다. */
+/* 창 경계 테두리: 클릭 활성화 상태에서 커서가 창 위에 있을 때(.hover — 창 전체가 마우스를 받는다)와 창을 옮기거나
+   크기를 바꾸는 동안 보여 준다 — 평소엔 완전히 투명해 어디까지가 창인지 알기 어렵다. 밝은 배경에서도 보이도록 안팎에 어두운 선. */
 #lyrics-shell::after {
   content: '';
   position: absolute;
@@ -55,7 +55,25 @@ button {
   pointer-events: none;
 }
 
-body.dragging #lyrics-shell::after { opacity: 1; }
+body.dragging #lyrics-shell::after,
+body.hover:not(.locked) #lyrics-shell::after { opacity: 1; }
+
+/* 마우스로 켜고 끄기: 클릭 활성화 상태에선 왼쪽 사각형·가사를 누르면 꺼진다(lyrics.js) */
+body:not(.locked) #lyrics-lines { cursor: pointer; }
+/* 꺼 둔 객체 다시 켜기 버튼 — 오른쪽 위 손잡이·톱니 옆, 커서가 창 위에 있을 때만(#lyrics-actions) 반투명하게 */
+#lyrics-actions button.restore {
+  width: auto;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 25px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: rgba(24, 25, 31, 0.45);
+  color: rgba(255, 255, 255, 0.7);
+  border: 1px dashed rgba(255, 255, 255, 0.4);
+}
+#lyrics-actions button.restore:hover { background: var(--lyrics-bg); color: #fff; border-color: var(--accent); }
 
 /* 단축키로 잠금을 바꿨을 때 잠깐 뜨는 알림 — 게임 중에는 설정 창을 볼 수 없으므로
    창 자체가 상태를 알려줘야 한다 */
@@ -110,7 +128,7 @@ body.locked #lyrics-volume-pop { display: none; }
   opacity: var(--ui-opacity);
 }
 
-/* 앨범/영상 박스가 창을 옮기는 손잡이다 (히트박스가 이 박스·재생바·컨트롤·버튼으로 제한되므로) */
+/* 앨범/영상 박스가 창을 옮기는 손잡이다 */
 #lyrics-cover-box {
   position: relative;
   width: var(--cover-size);
@@ -170,7 +188,9 @@ body.video-cover #lyrics-video {
 #lyrics-artist { color: var(--muted); font-weight: 500; background: var(--lyrics-bg-2); }
 #lyrics-title:empty, #lyrics-artist:empty { display: none; }
 
+/* 재생바 길이는 왼쪽 사각형이 있든 없든 늘 그 한 변과 같다(사용자 명세 — 불필요하게 길지 않게) */
 #lyrics-progress-row {
+  width: var(--cover-size);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -330,7 +350,8 @@ body.video-cover #lyrics-video {
   -webkit-app-region: no-drag;
 }
 
-#lyrics-card:hover #lyrics-actions { opacity: 1; }
+#lyrics-card:hover #lyrics-actions,
+body.hover:not(.locked) #lyrics-actions { opacity: 1; }
 
 #lyrics-actions button, #lyrics-search-close {
   width: 25px;
@@ -422,7 +443,7 @@ body.video-cover #lyrics-video {
   opacity: var(--ui-opacity);
 }
 #lyrics-foot:empty { display: none; }
-#lyrics-foot #lyrics-progress-row { flex: 1 1 auto; min-width: 120px; }
+#lyrics-foot #lyrics-progress-row { flex: 0 0 var(--cover-size); }
 #lyrics-foot #lyrics-playback-controls { flex: 0 0 auto; }
 #lyrics-foot #lyrics-volume-pop { left: auto; right: 0; width: 220px; bottom: 32px; }
 body.no-lines #lyrics-body { justify-content: center; }

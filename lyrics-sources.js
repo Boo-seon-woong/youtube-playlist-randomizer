@@ -460,7 +460,26 @@ const fetchUtatenCandidates = (queries, accept) => collect('utaten', queries,
 const fetchGeniusCandidates = (queries, accept) => collect('genius', queries,
   (p) => geniusSearch(`${p.title} ${p.artist || ''}`.trim()), (hit) => geniusLyrics(hit.url), accept);
 
+// ── 저장해 둔 연결 정보(출처·id)로 본문을 다시 받는다 (lyrics-search.js fetchLyricsByRef) ──
+async function geniusLyricsById(id) {
+  let url = /^https?:/.test(String(id)) ? String(id) : '';
+  if (!url) {
+    const data = JSON.parse(await fetchText(`https://genius.com/api/songs/${encodeURIComponent(id)}`)) || {};
+    url = ((data.response || {}).song || {}).url || '';
+  }
+  return url ? geniusLyrics(url) : null;
+}
+
+async function utatenLyricsByRef(id) {
+  const slug = /^https?:/.test(String(id)) ? (String(id).match(/lyric\/([^/]+)/) || [])[1] : String(id);
+  return slug ? utatenLyrics(slug) : null;
+}
+
 module.exports = {
+  bugsLyrics,
+  utatenLyricsByRef,
+  geniusLyricsById,
+  uta5Lyrics,
   identifySong,
   fetchWebLyricsCandidates,
   nameMatches,
