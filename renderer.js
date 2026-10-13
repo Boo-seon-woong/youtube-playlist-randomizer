@@ -172,15 +172,16 @@ if (window.YT && window.YT.Player && !player) window.onYouTubeIframeAPIReady();
 const fsExitBtn = document.getElementById('fs-exit-btn');
 
 function enterImmersive() {
-  closeBrowse(); // 전체화면은 영상을 보려는 것 — 곡 구성 오버레이는 닫고 미니 플레이어도 원래 크기로
-  setCenterMin(false);
+  closeBrowse(); // 전체화면은 영상을 보려는 것 — 곡 구성 오버레이는 닫는다
   document.body.classList.add('immersive');
+  applyLayout(); // 영상 최소화 중이면 전체화면 동안만 펼친다(최소화 설정은 그대로 — 나오면 다시 접힌다)
   window.winctl.setFullScreen(true);
   startCursorWatch();
 }
 
 function exitImmersive() {
   document.body.classList.remove('immersive');
+  applyLayout();
   window.winctl.setFullScreen(false);
   stopCursorWatch();
 }
@@ -1453,6 +1454,21 @@ async function openPlaylistDetail(pl) {
     }
   }
   if (e.added.length || e.removed.length) {
+    const copy = document.createElement('button');
+    copy.className = 'pd-btn';
+    copy.textContent = '델타를 텍스트로 복사';
+    copy.title = '더한 곡(+)·뺀 곡(−)을 영상 ID 목록으로 클립보드에 복사합니다 — 다른 프로그램으로 내 유튜브 재생목록에 적용할 때';
+    copy.onclick = async () => {
+      copy.disabled = true;
+      try {
+        await navigator.clipboard.writeText(await playlistDeltaText(pl));
+        showToast(`델타를 복사했습니다 (+${e.added.length} −${e.removed.length})`);
+      } catch {
+        showToast('클립보드에 복사하지 못했습니다');
+      }
+      copy.disabled = false;
+    };
+    body.append(copy);
     const reset = document.createElement('button');
     reset.className = 'pd-btn danger';
     reset.textContent = '내 편집 모두 지우기 (원본 그대로로)';
@@ -1495,6 +1511,31 @@ async function openPlaylistDetail(pl) {
 
 document.getElementById('pl-detail-close').addEventListener('click', closePlaylistDetail);
 plDetailBackdrop.addEventListener('click', (e) => { if (e.target === plDetailBackdrop) closePlaylistDetail(); });
+
+// 내 편집을 다른 프로그램이 읽을 수 있는 텍스트로: 한 줄에 하나 '+ <영상ID>' / '- <영상ID>', '#' 뒤는 주석(제목 — 가수).
+// 영상 ID는 [A-Za-z0-9_-] 11자라 공백·'#'이 없으므로 줄을 공백으로 잘라 둘째 칸만 읽으면 된다.
+async function playlistDeltaText(pl) {
+  const e = pl.edits || { added: [], removed: [] };
+  const unknown = e.removed.filter((id) => !titleCache.has(id));
+  if (unknown.length) {
+    try {
+      const map = await window.titles.fetch(unknown);
+      for (const id of unknown) if (map && map[id]) titleCache.set(id, map[id]);
+    } catch {}
+  }
+  const label = (info) => [info && info.title, info && info.author].filter(Boolean).join(' — ').replace(/[\r\n]+/g, ' ');
+  const line = (sign, id, info) => (label(info) ? `${sign} ${id}  # ${label(info)}` : `${sign} ${id}`);
+  return [
+    '# YouTube Music Player 재생목록 델타 v1',
+    `# 재생목록: ${pl.name}`,
+    `# 원본: ${pl.url || `https://www.youtube.com/playlist?list=${pl.listId}`}`,
+    '# + = 끝에 추가(이미 있으면 건너뜀, 적힌 순서대로) / - = 이 영상을 모두 제거(같은 영상이 여러 번 있으면 전부)',
+    `list ${pl.listId}`,
+    ...e.added.map((it) => line('+', it.id, it)),
+    ...e.removed.map((id) => line('-', id, titleCache.get(id))),
+    '',
+  ].join('\n');
+}
 
 function editsSummary(pl) {
   const e = pl && pl.edits;
@@ -2283,10 +2324,16 @@ function clampPanelWidth(key, w) {
   return Math.round(Math.min(max, Math.max(lim.min, Number(w) || lim.min)));
 }
 
+// 영상 최소화(layout.centerMin)는 사용자가 최소화 버튼으로만 켜고 끈다. 곡 구성·검색 오버레이와 전체화면은 플레이어 영역에
+// 그려지므로 그동안만 중앙을 펼친다 — 오버레이는 불투명하게 영상을 덮고, 닫히거나 재생을 시작하면(곡 구성이 닫힘) 다시 접힌다.
+function centerCollapsed() {
+  return !!layout.centerMin && searchPanel.hidden && browsePanel.hidden && !document.body.classList.contains('immersive');
+}
+
 function computeAutoRail() {
   autoRail.sidebar = false;
   autoRail.queue = false;
-  if (layout.centerMin) return; // 영상을 일부러 접은 상태 — 목록이 남은 폭을 쓴다
+  if (centerCollapsed()) return; // 영상을 일부러 접은 상태 — 목록이 남은 폭을 쓴다
   const width = (key, rail, collapsed) => (collapsed ? 0 : rail ? RAIL_WIDTH : clampPanelWidth(key, layout[`${key}Width`]));
   let side = width('sidebar', layout.sidebarRail, layout.sidebarCollapsed);
   let q = width('queue', layout.queueRail, layout.queueCollapsed);
@@ -2313,7 +2360,7 @@ function applyLayout() {
   document.body.classList.toggle('sidebar-rail', sidebarRail);
   document.body.classList.toggle('queue-rail', queueRail);
   syncAddForm();
-  document.body.classList.toggle('center-min', !!layout.centerMin);
+  document.body.classList.toggle('center-min', centerCollapsed());
   minimizeBtn.classList.toggle('active', !!layout.centerMin);
   minimizeBtn.title = layout.centerMin ? '영상 다시 표시' : '영상 최소화 — 화면 구성에서 숨기고 목록을 넓게 (재생은 계속)';
   const leftBtn = document.querySelector('#resize-left .resizer-btn');
@@ -2339,7 +2386,7 @@ function setupResizer(handleId, key, panelEl, collapsedKey, widthKey, railKey, d
   let startWidth = 0;
   handle.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || btn.contains(e.target) || layout[collapsedKey]) return;
-    if (layout.centerMin && key === 'queue') return; // 중앙 최소화 중엔 대기열이 남은 폭을 다 차지
+    if (centerCollapsed() && key === 'queue') return; // 중앙 최소화 중엔 대기열이 남은 폭을 다 차지
     if (autoRail[key]) { autoRail[key] = false; autoRailOff[key] = window.innerWidth; } // 직접 조절이 우선
     dragging = true;
     startX = e.clientX;
@@ -2389,8 +2436,8 @@ setupResizer('resize-left', 'sidebar', sidebarEl, 'sidebarCollapsed', 'sidebarWi
 setupResizer('resize-right', 'queue', queuePanelEl, 'queueCollapsed', 'queueWidth', 'queueRail', -1);
 
 // 영상 최소화: 좌우 패널을 접듯 중앙을 화면 구성에서 없앤다 (CSS가 폭 0으로 접어 재생은 그대로).
-// 곡 구성/검색 오버레이를 열거나 전체화면에 들어가면 자동으로 다시 펼친다 — 그 화면들은 플레이어
-// 영역 안에 그려지므로. 최소화 상태에서 재생목록을 틀 때는 사이드바 행의 재생/셔플 버튼을 쓴다.
+// 최소화를 푸는 건 이 버튼뿐이다(사용자 요청 2026-10-13) — 곡 구성/검색 오버레이·전체화면은 centerCollapsed()가
+// 그동안만 펼치고 설정은 건드리지 않는다.
 function setCenterMin(flag) {
   if (!!layout.centerMin === !!flag) return;
   layout.centerMin = !!flag;
@@ -2581,6 +2628,7 @@ const searchStatus = document.getElementById('search-status');
 
 function closeSearchPanel() {
   searchPanel.hidden = true;
+  applyLayout();
 }
 
 document.getElementById('search-close').addEventListener('click', closeSearchPanel);
@@ -2686,8 +2734,8 @@ searchForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const query = searchInput.value.trim();
   if (!query) return;
-  setCenterMin(false); // 검색 결과도 플레이어 영역 오버레이
   searchPanel.hidden = false;
+  applyLayout(); // 검색 결과도 플레이어 영역 오버레이 — 영상 최소화 중이면 열려 있는 동안만 펼친다
   searchList.innerHTML = '';
   searchStatus.textContent = '검색 중…';
   searchStatus.hidden = false;
@@ -2786,13 +2834,13 @@ function appendBrowseRows(from) {
 }
 
 async function openBrowse(pl) {
-  setCenterMin(false); // 곡 구성은 플레이어 영역에 그려진다 — 중앙이 최소화돼 있으면 다시 펼친다
   const token = ++browseToken;
   browse = { listId: pl.listId, name: pl.name || pl.listId, thumb: pl.thumb, items: [], done: false, error: false };
   browseListEl.innerHTML = '';
   browseListEl.scrollTop = 0;
   renderBrowseHead();
   browsePanel.hidden = false;
+  applyLayout(); // 곡 구성은 플레이어 영역에 그려진다 — 영상 최소화 중이면 열려 있는 동안만 펼친다(영상은 패널에 가려 안 보임)
   let first = null;
   try {
     first = await window.playlist.fetchFirst(pl.listId);
@@ -2843,6 +2891,7 @@ function closeBrowse() {
   browseToken++; // 진행 중인 수집 중단
   browse = null;
   browsePanel.hidden = true;
+  applyLayout();
 }
 
 // 곡 구성 화면의 재생/셔플/곡 클릭 → 대기열 교체. 전곡을 이미 받았으면 재수집 없이 바로 재생.

@@ -1708,6 +1708,7 @@ body.seeking #progress-fill::after {
   cursor: pointer;
 }
 .pd-song .pd-btn { margin-top: 0; }
+.pd-btn + .pd-btn { margin-left: 6px; }
 .pd-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .pd-btn.danger:hover:not(:disabled) { border-color: #ff6b6b; color: #ff6b6b; }
 .pd-btn:disabled { opacity: 0.4; cursor: default; }
