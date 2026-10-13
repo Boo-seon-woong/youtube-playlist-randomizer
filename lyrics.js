@@ -112,7 +112,8 @@ function applyLyricsSettings(next) {
   // 잠금(클릭 통과) 중에는 눌리지 않는 버튼을 아예 감춰 눌러도 되는 것처럼 보이지 않게 한다
   document.body.classList.toggle('locked', !!lyricsSettings.clickThrough);
   // 왼쪽 열: 사각형(앨범/영상)은 창 높이에서 여백·재생바·컨트롤 높이를 뺀 크기 (예시 디자인처럼 세로를 꽉 채움)
-  const coverSize = Math.max(80, Math.min(220,
+  // — 창 크기 제한을 넓히면서 고정 상한(220) 대신 가로의 절반까지로 묶는다(가사 자리를 남기게)
+  const coverSize = Math.max(32, Math.min(Math.round(lyricsSettings.width / 2),
     lyricsSettings.height - 16 - (progressRow.hidden ? 0 : 22) - (playbackControls.hidden ? 0 : 34)));
   document.documentElement.style.setProperty('--cover-size', `${coverSize}px`);
   coverBox.hidden = lyricsSettings.coverMode === 'none';

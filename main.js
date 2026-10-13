@@ -169,6 +169,9 @@ const LYRIC_FONTS = ['default', 'noto-sans', 'noto-serif', 'nanum-myeongjo', 'go
 
 let lyricsSettings = { ...DEFAULT_LYRICS_SETTINGS };
 
+// 플로팅 가사 창 크기 범위 — 정규화·테두리 리사이즈가 같이 쓴다(설정 슬라이더 min/max도 이 값과 맞춘다)
+const LYRICS_MIN_W = 120, LYRICS_MAX_W = 3840, LYRICS_MIN_H = 60, LYRICS_MAX_H = 2160;
+
 function normalizeLyricsSettings(value) {
   const source = value && typeof value === 'object' ? value : {};
   const number = (key, min, max) => {
@@ -181,8 +184,8 @@ function normalizeLyricsSettings(value) {
     : source.coverMode === 'art' ? 'video'
       : source.showAlbumArt === false ? 'none' : DEFAULT_LYRICS_SETTINGS.coverMode;
   return {
-    width: number('width', 360, 1400),
-    height: number('height', 150, 700),
+    width: number('width', LYRICS_MIN_W, LYRICS_MAX_W),
+    height: number('height', LYRICS_MIN_H, LYRICS_MAX_H),
     backgroundOpacity: number('backgroundOpacity', 0, 100),
     uiOpacity: number('uiOpacity', 0, 100),
     fontSize: number('fontSize', 10, 48),
@@ -1734,10 +1737,10 @@ function beginLyricsResize(edge) {
     const dx = c.x - start.x;
     const dy = c.y - start.y;
     const b = { ...b0 };
-    if (edge.includes('e')) b.width = clamp(b0.width + dx, 360, 1400);
-    if (edge.includes('w')) { b.width = clamp(b0.width - dx, 360, 1400); b.x = b0.x + b0.width - b.width; }
-    if (edge.includes('s')) b.height = clamp(b0.height + dy, 150, 700);
-    if (edge.includes('n')) { b.height = clamp(b0.height - dy, 150, 700); b.y = b0.y + b0.height - b.height; }
+    if (edge.includes('e')) b.width = clamp(b0.width + dx, LYRICS_MIN_W, LYRICS_MAX_W);
+    if (edge.includes('w')) { b.width = clamp(b0.width - dx, LYRICS_MIN_W, LYRICS_MAX_W); b.x = b0.x + b0.width - b.width; }
+    if (edge.includes('s')) b.height = clamp(b0.height + dy, LYRICS_MIN_H, LYRICS_MAX_H);
+    if (edge.includes('n')) { b.height = clamp(b0.height - dy, LYRICS_MIN_H, LYRICS_MAX_H); b.y = b0.y + b0.height - b.height; }
     lyricsWindow.setBounds(b);
   }, 16);
 }

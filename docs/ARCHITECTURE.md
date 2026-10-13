@@ -519,7 +519,7 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
 - **테두리 크기 조절 (v1.42.0)**: 프레임 없는 투명 창이라 OS 테두리가 없고, 히트박스 모드(`setIgnoreMouseEvents(true,{forward})`)
   에서는 가장자리가 마우스를 받지도 않는다. 그래서 창 이동과 같은 방식으로 직접 한다 — `lyrics.html`의 보이지 않는 손잡이
   (`.rz.hit`, 가장자리 6px 띠 4개 + 모서리 14px 4개, 잠금 중엔 숨김)를 누르면 `lyrics:resize`('n'·'se' 등)를 보내고, main의
-  `beginLyricsResize`가 16ms마다 커서를 읽어 반대쪽 변을 고정한 채 `setBounds`한다(폭 360~1400·높이 150~700 = 크기 슬라이더
+  `beginLyricsResize`가 16ms마다 커서를 읽어 반대쪽 변을 고정한 채 `setBounds`한다(폭 120~3840·높이 60~2160 = 크기 슬라이더
   범위). 놓으면 `updateLyricsSettings({width,height})`로 저장해 설정의 크기 슬라이더도 따라온다. Xvfb에서 xdotool로 실제
   커서를 움직여 오른쪽·위쪽·왼쪽 변 모두 이동량만큼 정확히 바뀌는 것을 확인했다.
 
