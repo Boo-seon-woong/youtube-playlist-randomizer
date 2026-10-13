@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld('winctl', {
   onFsKey: (callback) => ipcRenderer.on('window:fs-key', () => callback()),
   onFullScreen: (callback) => ipcRenderer.on('window:fullscreen', (_event, flag) => callback(!!flag)),
   disableAdBlock: () => ipcRenderer.send('adblock:disable'),
-  // 오디오 가드: 볼륨 상한·이퀄라이저 상태를 모든 유튜브 프레임에 뿌리고, 임베드에 가드가 심겼는지 확인
+  // 오디오 가드: 볼륨 상한을 모든 유튜브 프레임에 뿌리고, 임베드에 가드가 심겼는지 확인
   setAudio: (state) => ipcRenderer.send('audio:set', state),
   audioGuard: () => ipcRenderer.invoke('audio:guard'),
 });

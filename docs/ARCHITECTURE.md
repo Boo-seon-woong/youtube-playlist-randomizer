@@ -832,13 +832,7 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   렌더러는 `onReady`에서 `audio:guard`로 임베드에 가드가 심긴 것을 확인한 뒤에야 재생을 허용하고, 가드가 있으면
   임베드에 올림값을 줘 가드가 소수점까지 정확한 상한으로 자르게 한다 — 그래서 정밀 볼륨 때문에 곡을 워치페이지로
   보낼 필요가 없어졌다(`precisePlaybackActive` 꺼짐). 가드가 없으면 예전 반올림 경로 그대로.
-- **이퀄라이저**: 같은 가드 안에서 EQ가 켜졌을 때만 AudioContext(`latencyHint: 'playback'`)를 만들고 요소를
-  6개 BiquadFilter(60Hz 로우셸프, 150/400/1k/2.4kHz 피킹 Q1, 15kHz 하이셸프, ±12dB) → 프리앰프로 통과시킨다.
-  **실측(Electron 41): Web Audio로 연결된 요소에도 `volume`·`muted`가 그래프 입력에 그대로 곱해진다** — 그래서
-  EQ는 볼륨 상한 뒤에 오고, 프리앰프를 6개 필터 합성 응답의 최대치만큼(`getFrequencyResponse`) 낮춰 부스트해도
-  설정 볼륨을 넘지 않는다(+12dB @ 상한 0.05 → 0.047 측정). 꺼져 있으면 컨텍스트를 아예 만들지 않고, 재생이 멈추면
-  suspend해 오디오 스레드 유휴 비용도 없앤다. UI는 사운드 세팅 모달(스위치·사전 설정 12종·끌어 조절하는 곡선·재설정),
-  상태는 settings.json의 `eq`.
+- **이퀄라이저**: v1.46.0에서 제거 — 아래 "재생이 Web Audio에 묶이던 문제" 참고.
 - **플로팅 가사 배치**: 왼쪽 사각형을 끄면 `body.stacked` — 재생바·컨트롤을 `#lyrics-foot`(가사 아래)로 옮겨
   [곡 정보][가사][재생바·컨트롤] 한 열로 쌓는다(재생바는 좌하단·제목은 우상단에 떨어지던 배치 해소). 가사를 끄면
   `body.no-lines`로 남은 요소를 세로 가운데로 모은다. 창 이동 손잡이는 사각형 외에 톱니 옆 ⠿와 곡 정보 칩.
@@ -1178,3 +1172,24 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   다른 프로그램을 쓰는 동안은 위 양보로 이미 CPU 판을 쓴다 — 서버화는 앱을 보고 있을 때의 효율 문제다.
 - 메인 창이 게임 뒤에 가려져 있어도 영상은 계속 합성된다(`CalculateNativeWinOcclusion`을 꺼 둠 — 위 "백그라운드 스로틀링 차단").
   되살리면 재생이 멈추던 경로라 Windows 실측 없이 바꾸지 않았다.
+
+## 재생이 Web Audio에 묶이던 문제 — EQ 제거·소리 받기를 captureStream으로 (v1.46.0, 2026-10-13)
+
+- **증상(사용자 신고)**: 가끔 갑자기 소리가 전혀 안 나고, 정지/재생도 먹히지 않는다(앱 재시작 전까지).
+- **원인(실측)**: EQ와 자동 싱크의 소리 받기가 `createMediaElementSource`로 영상 요소를 AudioContext에 통과시켰다. 이렇게
+  연결된 요소는 **재생 시계가 컨텍스트에 묶인다** — 컨텍스트가 멈추면(suspend) 곡이 `paused=false`인 채 진행이 멈추고 소리가
+  없으며, 컨텍스트가 죽으면(close — 오디오 장치 변경·오류 등 바깥 요인) 정지→재생으로도 풀리지 않는다. 한 번 연결한 요소는
+  떼어 낼 수 없고 유튜브는 곡이 바뀌어도 같은 `<video>`를 쓰므로, 자동 싱크가 한 번이라도 소리를 받은 뒤로는 그 세션의 모든
+  곡이 이 위험을 안았다(사용자 설정: EQ 켜짐·0dB, 자동 싱크 켜짐). Windows 이벤트 로그엔 앱 충돌·그래픽 드라이버 리셋 없음.
+  정지 직후 재생 사이 suspend/resume 경합도 의심했으나 재현되지 않았다(재생 이벤트가 suspend 완료 뒤에 와서 resume된다).
+- **수정**: EQ를 없앴다(UI·settings `eq`·가드 그래프). 소리 받기는 `el.captureStream()` 복사본 → `createMediaStreamSource` →
+  ScriptProcessor(출력 0) — 재생 경로는 손대지 않는다. 실측(리눅스·Windows 숨은 음소거 창): 컨텍스트를 suspend/close해도 재생
+  진행, close 뒤 다시 켜면 새 컨텍스트로 받기 재개, 볼륨 상한 그대로(네이티브 0.05 = cap), destination에 이어지는 노드는
+  ScriptProcessor뿐, `MediaElementAudioSourceNode` 0개. 실제 유튜브 임베드에서도 받은 소리 최대치 26812·32023, 곡 id·시각 정상.
+- **복사본은 볼륨·음소거와 무관한 원래 크기**다 — 스피커 쪽에 이으면 100으로 튀는 새 경로가 되므로 탭(출력 0) 외엔 잇지 않는다.
+- **곡 전환 함정**: 같은 요소에 새 src를 열면 스트림에 새 오디오 트랙이 **더해지고 옛 트랙도 'live'로 남는다**(소리 없음) —
+  첫 트랙을 쓰면 다음 곡부터 무음을 받는다. `addtrack`/`removetrack`마다 마지막 live 트랙으로 다시 잇는다.
+- **시각 보정 `CAPTURE_LAG = 0.06`**: 복사본이 예전 경로보다 약 60ms 늦게 온다(클릭 신호로 청크 시각 오차 측정 — Windows 예전 +27ms
+  / 새 경로 −36ms, 리눅스 ≈0 / −44~−93ms). 청크 시각에 더해 자동 싱크 결과를 예전과 같게 맞췄다(보정 후 Windows +24~+44ms).
+- 미리 듣기 창(analysis-capture.js)은 여전히 `createMediaElementSource`를 쓰지만 숨은 음소거 창이라 사용자 소리와 무관하다.
+

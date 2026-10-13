@@ -4,15 +4,15 @@
 //    앱 볼륨(cap)과 비교해 min(요청값, cap)만 실제로 적용한다. 쓰기 시점에 동기적으로 막으므로
 //    "유튜브가 곡 시작 시 자기 저장 볼륨(보통 100%)을 복원 → 앱이 나중에 되돌림" 사이의 누출 틈이 없다.
 //    새로 만든 요소는 기본 볼륨이 1.0이라 play() 직전에도 상한을 건다.
-//    실측(Electron 41): createMediaElementSource로 Web Audio에 연결해도 요소의 volume·muted가 그래프
-//    입력에 그대로 곱해진다(0.10 → 0.100배, muted → 0) — 그래서 아래 EQ도 이 상한을 우회할 수 없다.
-// ② 이퀄라이저: 켜졌을 때만 AudioContext를 만들고 요소를 6밴드 필터(60/150/400/1k/2.4k/15kHz, ±12dB)에
-//    통과시킨다. 프리앰프를 "합성 응답의 최대 부스트만큼" 낮춰 EQ가 설정 볼륨보다 크게 만들 수 없다.
-//    필터 6개는 CPU를 거의 쓰지 않고, 재생이 멈추면 컨텍스트를 suspend해 유휴 비용도 없앤다.
+// ② 소리 받기: 아래 "소리 받아 두기" — 자동 싱크(음성 인식)가 쓸 16kHz 모노 PCM을 쌓아 둔다.
+//    **재생 경로는 절대 Web Audio로 돌리지 않는다**(v1.46.0): 예전 EQ·소리 받기는 createMediaElementSource로 요소를
+//    AudioContext에 통과시켰는데, 그러면 요소의 재생 시계가 컨텍스트에 묶여 컨텍스트가 멈추면 곡이 '재생 중'인 채로
+//    멈추고(소리 없음), 컨텍스트가 죽으면 정지/재생·다음 곡으로도 풀리지 않았다(실측 — 사용자 신고 "갑자기 소리가 안 나고
+//    정지/재생도 안 먹힘"). 한 번 연결한 요소는 떼어 낼 수도 없다. 그래서 EQ를 없애고, 소리 받기는 captureStream()
+//    복사본만 쓴다 — 컨텍스트가 멈추거나 죽어도 재생은 그대로(실측).
 //
 // 초기 상태는 window.__ympAudioInit, 이후 갱신은 window.__ympSetAudio(state).
-// state = { cap: 0~1(앱 볼륨의 실제 진폭), eq: { enabled, gains: [6개 dB] }, capture?: 자동 싱크용 소리 받기 }
-// ③ 소리 받기: 아래 "소리 받아 두기" — 자동 싱크(음성 인식)가 쓸 16kHz 모노 PCM을 쌓아 둔다.
+// state = { cap: 0~1(앱 볼륨의 실제 진폭), capture?: 자동 싱크용 소리 받기 }
 
 (() => {
   if (window.__ympAudio) return;
@@ -29,7 +29,6 @@
   const init = window.__ympAudioInit || {};
   // 상태를 모르면 무음 쪽으로 — 상한을 모른 채 소리를 내는 것보다 안전하다
   let cap = Number.isFinite(init.cap) ? Math.min(1, Math.max(0, init.cap)) : 0;
-  let eq = init.eq || { enabled: false, gains: [0, 0, 0, 0, 0, 0] };
 
   const requested = new WeakMap(); // 요소별로 "요청받은" 볼륨 — cap이 다시 오르면 이 값까지 되돌린다
   const elements = new Set();
@@ -48,7 +47,7 @@
   function track(el) {
     if (!elements.has(el)) {
       elements.add(el);
-      if (eq.enabled) route(el);
+      if (capturing) attachCapture(el);
     }
   }
 
@@ -67,7 +66,6 @@
   proto.play = function (...args) {
     track(this);
     enforce(this); // 새 요소의 기본 볼륨 1.0으로 소리가 나기 전에
-    if (ctx && ctx.state === 'suspended' && routed.has(this)) ctx.resume().catch(() => {});
     return nativePlay.apply(this, args);
   };
 
@@ -76,70 +74,26 @@
     if (e.target instanceof HTMLMediaElement) {
       track(e.target);
       enforce(e.target);
-      if (ctx && ctx.state === 'suspended' && routed.has(e.target)) ctx.resume().catch(() => {});
     }
   }, true);
 
-  // ── 이퀄라이저 ──
-  const FREQS = [60, 150, 400, 1000, 2400, 15000];
-  let ctx = null;
-  let filters = [];
-  let preamp = null;
-  const routed = new WeakSet();
-
-  function ensureGraph() {
-    if (ctx) return true;
-    try {
-      ctx = new AudioContext({ latencyHint: 'playback' }); // 큰 버퍼 = 낮은 CPU (음악 재생엔 지연이 무관)
-    } catch { ctx = null; return false; }
-    filters = FREQS.map((f, i) => {
-      const b = ctx.createBiquadFilter();
-      b.type = i === 0 ? 'lowshelf' : i === FREQS.length - 1 ? 'highshelf' : 'peaking';
-      b.frequency.value = f;
-      b.Q.value = 1.0;
-      b.gain.value = 0;
-      return b;
-    });
-    for (let i = 0; i < filters.length - 1; i++) filters[i].connect(filters[i + 1]);
-    preamp = ctx.createGain();
-    preamp.gain.value = 1;
-    filters[filters.length - 1].connect(preamp);
-    preamp.connect(ctx.destination);
-    // 재생 중인 요소가 없으면 컨텍스트를 쉬게 한다 (오디오 스레드 유휴 비용 제거)
-    const idleCheck = () => {
-      for (const el of elements) if (routed.has(el) && !el.paused) return;
-      if (ctx.state === 'running') ctx.suspend().catch(() => {});
-    };
-    document.addEventListener('pause', idleCheck, true);
-    document.addEventListener('ended', idleCheck, true);
-    return true;
-  }
-
-  function route(el) {
-    if (routed.has(el) || !ensureGraph()) return;
-    try {
-      const src = ctx.createMediaElementSource(el);
-      src.connect(filters[0]);
-      routed.add(el);
-      if (capturing) src.connect(ensureTap());
-      sources.push(src);
-      if (!el.paused) ctx.resume().catch(() => {});
-    } catch {
-      // 이미 다른 컨텍스트에 연결된 요소 등 — EQ만 빠지고 볼륨 상한은 그대로 유지된다
-    }
-  }
-
   // ── 소리 받아 두기(자동 싱크용) ──
-  // 켜지면 요소를 위 그래프로 통과시키고(EQ가 꺼져 있으면 필터는 0dB로 그대로 통과), EQ 앞단 소리를 ScriptProcessor로
-  // 받아 16kHz 모노로 줄여 쌓는다. ScriptProcessor 출력은 0이라 소리에 섞이지 않는다. 컨텍스트는 기본 표본율 —
-  // 16kHz 컨텍스트는 실측에서 시계가 멈추고 영상까지 멈췄다. main이 몇 초마다 __ympCapTake()로 가져간다.
+  // 켜지면 요소마다 captureStream()으로 소리 복사본을 받아 ScriptProcessor에서 16kHz 모노로 줄여 쌓는다. 복사본은
+  // 요소의 볼륨·음소거와 무관한 원래 크기다(실측) — 그래서 **절대 스피커(destination)로 잇지 않는다**: 이어지는 건
+  // 출력을 쓰지 않는(늘 0인) ScriptProcessor뿐이다(돌게 하려면 destination에 붙어 있어야 한다). 컨텍스트는 기본
+  // 표본율 — 16kHz 컨텍스트는 실측에서 시계가 멈췄다. main이 몇 초마다 __ympCapTake()로 가져간다.
+  // 곡이 바뀌면(같은 요소에 새 src) 스트림의 오디오 트랙이 갈리므로 addtrack/removetrack마다 다시 잇는다.
   // 청크: { t: 그 순간 영상 시각(초, 청크 끝 무렵), vid: 영상 id, b64: Int16 PCM }
   let capturing = false;
+  let ctx = null;
   let tap = null;
-  const sources = [];
+  const capSrc = new Map(); // 요소 → { stream, track, node }
   let captured = [];
   let vidCache = { at: 0, vid: '' };
   const OUT_RATE = 16000;
+  // captureStream 복사본은 예전 경로(요소를 그래프에 통과)보다 약 60ms 늦게 도착한다 — 청크 시각을 그만큼 당겨
+  // 자동 싱크 결과가 예전과 같게 한다(클릭 신호로 실측: Windows 예전 +27ms·지금 −36ms, 리눅스 예전 ≈0·지금 −44~−93ms)
+  const CAPTURE_LAG = 0.06;
 
   function currentVid() {
     const now = Date.now();
@@ -161,7 +115,7 @@
     tap.onaudioprocess = (e) => {
       if (!capturing) return;
       let el = null;
-      for (const x of elements) if (routed.has(x) && !x.paused) { el = x; break; }
+      for (const x of elements) if (capSrc.has(x) && capSrc.get(x).node && !x.paused) { el = x; break; }
       if (!el) return;
       const player = document.getElementById('movie_player');
       if (player && player.classList.contains('ad-showing')) return; // 광고 소리는 받지 않는다
@@ -177,21 +131,57 @@
         const v = acc / (2 * Math.max(1, s1 - s0));
         out[k] = Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
       }
-      captured.push({ t: el.currentTime, vid: currentVid(), d: out });
+      captured.push({ t: el.currentTime + CAPTURE_LAG, vid: currentVid(), d: out });
       if (captured.length > 1500) captured.splice(0, captured.length - 1500); // 안 가져가면 약 2분치만 유지
     };
     tap.connect(ctx.destination);
     return tap;
   }
 
+  function attachCapture(el) {
+    if (!ctx || !tap) return;
+    let entry = capSrc.get(el);
+    if (!entry) {
+      let stream = null;
+      try { stream = el.captureStream(); } catch { return; }
+      entry = { stream, track: null, node: null };
+      capSrc.set(el, entry);
+      const sync = () => { if (capSrc.get(el) === entry) syncCaptureTrack(entry); }; // 컨텍스트를 새로 만들었으면 옛 항목은 무시
+      stream.addEventListener('addtrack', sync);
+      stream.addEventListener('removetrack', sync);
+    }
+    syncCaptureTrack(entry);
+  }
+
+  // 스트림의 지금 오디오 트랙을 탭에 잇는다(트랙이 바뀌었을 때만 다시) — 탭 말고는 아무 데도 잇지 않는다.
+  // 새 src를 열면 새 트랙이 **뒤에 더해지고 옛 트랙도 'live'로 남는다**(소리는 없음, 실측) — 그래서 마지막 트랙을 쓴다.
+  function syncCaptureTrack(entry) {
+    if (!ctx || !tap) return;
+    const t = entry.stream.getAudioTracks().filter((x) => x.readyState === 'live').pop() || null;
+    if (t === entry.track && entry.node) return;
+    if (entry.node) { try { entry.node.disconnect(); } catch {} entry.node = null; }
+    entry.track = t;
+    if (!t) return;
+    try {
+      entry.node = ctx.createMediaStreamSource(new MediaStream([t]));
+      entry.node.connect(tap);
+    } catch { entry.track = null; entry.node = null; }
+  }
+
   function setCapture(on) {
     capturing = !!on;
-    if (!capturing) { captured = []; return; }
-    if (!ensureGraph()) return;
-    const t = ensureTap();
-    for (const src of sources) { try { src.connect(t); } catch {} }
-    for (const el of elements) route(el);
-    for (const el of elements) if (routed.has(el) && !el.paused) { ctx.resume().catch(() => {}); break; }
+    if (!capturing) {
+      captured = [];
+      if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); // 받을 게 없으면 쉰다 — 재생과는 무관
+      return;
+    }
+    if (ctx && ctx.state === 'closed') { ctx = null; tap = null; capSrc.clear(); } // 장치 문제 등으로 닫혔으면 새로
+    if (!ctx) {
+      try { ctx = new AudioContext({ latencyHint: 'playback' }); } catch { ctx = null; return; }
+    }
+    ensureTap();
+    for (const el of elements) attachCapture(el);
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
   }
 
   // 쌓인 청크를 꺼내 간다(꺼낸 것은 비운다). 같은 영상의 이어지는 청크는 하나로 합쳐 보낸다.
@@ -220,48 +210,24 @@
     };
   };
 
-  function applyEq() {
-    if (!eq.enabled) {
-      if (!ctx) return; // 한 번도 켠 적 없으면 그래프 자체를 만들지 않는다
-      for (const b of filters) b.gain.value = 0;
-      preamp.gain.value = 1;
-      return;
-    }
-    if (!ensureGraph()) return;
-    for (const el of elements) route(el);
-    const gains = Array.isArray(eq.gains) ? eq.gains : [];
-    filters.forEach((b, i) => { b.gain.value = Math.max(-12, Math.min(12, Number(gains[i]) || 0)); });
-    // 6개 필터를 합친 실제 응답의 최대치만큼 프리앰프를 내린다 — 인접 밴드가 겹쳐 부스트가 더해져도 안전
-    const N = 160;
-    const freq = new Float32Array(N);
-    for (let i = 0; i < N; i++) freq[i] = 20 * Math.pow(1000, i / (N - 1)); // 20Hz ~ 20kHz 로그 간격
-    const total = new Float32Array(N).fill(1);
-    const mag = new Float32Array(N);
-    const phase = new Float32Array(N);
-    for (const b of filters) {
-      b.getFrequencyResponse(freq, mag, phase);
-      for (let i = 0; i < N; i++) total[i] *= mag[i];
-    }
-    let peak = 1;
-    for (let i = 0; i < N; i++) peak = Math.max(peak, total[i]);
-    preamp.gain.value = 1 / peak;
-  }
-
   // 앱이 상태를 바꿀 때마다 호출 — 볼륨은 모든 요소에 즉시(동기) 적용된다
   window.__ympSetAudio = (state) => {
     if (!state || typeof state !== 'object') return;
     if (Number.isFinite(state.cap)) cap = Math.min(1, Math.max(0, state.cap));
-    if (state.eq && typeof state.eq === 'object') eq = state.eq;
     if (typeof state.capture === 'boolean' && state.capture !== capturing) setCapture(state.capture);
     for (const el of elements) {
-      if (!el.isConnected && el.paused) { elements.delete(el); continue; }
+      if (!el.isConnected && el.paused) {
+        elements.delete(el);
+        const entry = capSrc.get(el);
+        if (entry && entry.node) { try { entry.node.disconnect(); } catch {} }
+        capSrc.delete(el);
+        continue;
+      }
       enforce(el);
     }
-    applyEq();
   };
 
   window.__ympAudio = { get cap() { return cap; }, version: 1 };
   // 이미 문서에 있던 요소(가드가 늦게 심어진 임베드)도 즉시 상한을 건다
   for (const el of document.querySelectorAll('video, audio')) { track(el); enforce(el); }
-  applyEq();
 })();

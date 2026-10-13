@@ -2390,11 +2390,10 @@ function refreshEmbedChrome(wc) {
   } catch {}
 }
 
-// ── 오디오 가드: 볼륨 상한(누출 차단) + 이퀄라이저 — audio-guard.js 참고 ──
+// ── 오디오 가드: 볼륨 상한(누출 차단) + 자동 싱크용 소리 받기 — audio-guard.js 참고 ──
 // 앱 볼륨은 렌더러가 소유하지만, 실제 소리가 나는 곳은 유튜브 프레임(임베드 iframe·직접 재생 웹뷰)이다.
 // main이 현재 상태를 들고 있다가 그런 프레임이 뜰 때마다 가드를 심고, 바뀔 때마다 모든 프레임에 뿌린다.
 const AUDIO_GUARD_CODE = fs.readFileSync(path.join(__dirname, 'audio-guard.js'), 'utf8');
-const EQ_BANDS = 6;
 
 // 렌더러의 체감 볼륨 커브와 같은 식 (effectiveVolume): 0~100 → 진폭 0~1 (40dB 구간 dB 선형)
 function volumeToCap(volume) {
@@ -2403,23 +2402,14 @@ function volumeToCap(volume) {
   return Math.min(1, Math.pow(10, (Math.min(100, v) - 100) / 50));
 }
 
-function normalizeEq(eq) {
-  const src = eq && typeof eq === 'object' ? eq : {};
-  const gains = Array.from({ length: EQ_BANDS }, (_, i) => {
-    const g = Number(Array.isArray(src.gains) ? src.gains[i] : 0);
-    return Number.isFinite(g) ? Math.max(-12, Math.min(12, g)) : 0;
-  });
-  return { enabled: !!src.enabled, gains };
-}
-
 // 시작 시 settings.json에서 복원 — 렌더러가 상태를 보내기 전에 뜬 프레임도 올바른 상한을 갖게
-let audioState = { cap: 0, eq: normalizeEq(null) };
+let audioState = { cap: 0 };
 function loadInitialAudioState() {
   try {
     const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE(), 'utf8'));
-    audioState = { cap: saved.volume != null ? volumeToCap(saved.volume) : 1, eq: normalizeEq(saved.eq) };
+    audioState = { cap: saved.volume != null ? volumeToCap(saved.volume) : 1 };
   } catch {
-    audioState = { cap: 1, eq: normalizeEq(null) }; // 설정 파일이 없으면 렌더러 기본 볼륨(100)과 같게
+    audioState = { cap: 1 }; // 설정 파일이 없으면 렌더러 기본 볼륨(100)과 같게
   }
 }
 
@@ -2554,7 +2544,7 @@ function createWindow(port) {
     if (isMainFrame) return;
     let frame = null;
     try { frame = webFrameMain.fromId(frameProcessId, frameRoutingId); } catch {}
-    installAudioGuard(frame); // 볼륨 상한·EQ — 소리가 나는 임베드에만 (가사 창 미러는 음소거라 제외)
+    installAudioGuard(frame); // 볼륨 상한·소리 받기 — 소리가 나는 임베드에만 (가사 창 미러는 음소거라 제외)
     try { hideEmbedChrome(frame); } catch {}
   });
   // F11(기본 메뉴의 전체화면 토글) 등 앱 버튼을 거치지 않은 경로로 전체화면이 바뀌어도
@@ -2827,13 +2817,12 @@ app.whenReady().then(async () => {
   // 유튜브가 광고 차단을 감지하면(워치페이지의 차단 화면) 이 세션에서는 차단을 통째로 끈다 —
   // 감지를 피해 다니는 대신 차단을 그만두는 쪽이 재생을 되살리는 확실한 길이다.
   ipcMain.on('adblock:disable', () => { adBlockEnabled = false; });
-  // 오디오 상태: 렌더러가 볼륨·EQ를 바꿀 때마다 보낸다 → 모든 유튜브 프레임에 즉시 반영
+  // 오디오 상태: 렌더러가 볼륨을 바꿀 때마다 보낸다 → 모든 유튜브 프레임에 즉시 반영
   ipcMain.on('audio:set', (_event, state) => {
     const next = state && typeof state === 'object' ? state : {};
     audioState = {
       ...audioState, // capture(자동 싱크용 소리 받기)는 main이 정한다
       cap: Number.isFinite(Number(next.cap)) ? Math.min(1, Math.max(0, Number(next.cap))) : audioState.cap,
-      eq: next.eq ? normalizeEq(next.eq) : audioState.eq,
     };
     pushAudioState();
   });
