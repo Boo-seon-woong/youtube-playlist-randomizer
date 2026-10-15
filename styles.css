@@ -2415,6 +2415,21 @@ body.center-min #content {
   border-radius: 0;
 }
 
+/* 직접 재생 웹뷰만은 보이지 않는 실제 크기로 그려 둔다 — 폭 0이면 유튜브가 광고 건너뛰기 버튼도 크기 0으로 그려
+   자동 건너뛰기(sendInputEvent 클릭)가 불가능했고, 광고가 끝까지 무음으로 돌았다(진행 시간은 광고 시간으로 흐름).
+   투명·맨 뒤·입력 통과라 화면과 조작에는 나타나지 않는다. */
+body.center-min #fallback-view.active {
+  position: fixed;
+  left: 0;
+  top: 0;
+  right: auto;
+  bottom: auto;
+  width: 640px;
+  height: 360px;
+  opacity: 0;
+  z-index: -1;
+}
+
 /* 중앙이 빠지면 두 핸들이 나란히 붙는다 → 각 4px로 줄여 합쳐서 8px 경계 하나처럼 보이게 하고,
    접기 버튼은 위(사이드바 ‹)·아래(대기열 ›)로 어긋나게 배치해 둘 다 누를 수 있게 한다 */
 body.center-min .resizer {

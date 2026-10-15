@@ -317,6 +317,8 @@ function startFallback(id) {
   fallbackVideoId = id;
   fallbackSeenId = '';
   fallbackAdShowing = false;
+  npBadge.textContent = '직접 재생';
+  diag('fallback', { id });
   fallbackStall = 0;
   clearTimeout(watchdogTimer);
   clearTimeout(stallTimer);
@@ -372,11 +374,64 @@ function stopFallback() {
 // setAudioMuted로 기본 차단해 두고, 주입 스크립트가 "광고 아님 + 영상 재생 중"을 알려올 때만 연다.
 // 프리롤·광고 묶음 사이·로딩·정지 구간은 전부 '재생 아님'이라 조용하다. 열 때는 250ms 확인 후.
 let adGateTimer = null;
+let gateMuted = true; // 게이트가 지금 막혀 있어야 하는가
+let audioResetting = false; // main이 오디오 출력을 다시 여는 중(6초) — 그동안은 게이트가 열려도 웹뷰를 막아 둔다
 
 function fallbackAdGate(muted) {
   clearTimeout(adGateTimer);
   adGateTimer = null;
-  try { fallbackView.setAudioMuted(muted); } catch {}
+  gateMuted = muted;
+  if (muted || !audioResetting) try { fallbackView.setAudioMuted(muted); } catch {}
+  diag('gate', { open: !muted });
+}
+
+// 오디오 출력 자동 복구(main의 resetAudioOutputIfNeeded): 소리가 나는 창을 모두 잠깐 막아야 크로미움의 가짜 출력 대체가 풀린다.
+// 메인 창은 main이 막고, 직접 재생 웹뷰는 여기서 같은 시간 동안 막았다가 게이트 상태대로 되돌린 뒤, 지금 곡을 같은 위치에서
+// 다시 연다 — 장치가 없을 때 만들어진 스트림은 형식 자체가 가짜로 정해져 있어(실측: AuthorizationCompleted … format: FAKE)
+// 음소거를 풀어도 그대로라, 미디어를 다시 열어 장치 형식을 새로 받게 해야 한다(사용자가 '다음 곡'으로 풀던 것과 같은 효과).
+window.winctl.onAudioReset((ms) => {
+  audioResetting = true;
+  try { fallbackView.setAudioMuted(true); } catch {}
+  diag('audio-reset', { ms, fallback: fallbackActive });
+  setTimeout(() => {
+    audioResetting = false;
+    try { fallbackView.setAudioMuted(gateMuted); } catch {}
+    reopenCurrentTrack();
+  }, ms);
+});
+
+function reopenCurrentTrack() {
+  const id = queue[queueIndex];
+  if (!id) return;
+  if (fallbackActive) {
+    if (fallbackVideoId !== id) return;
+    // 워치페이지를 새로 열면 시작 대기·광고 자리가 다시 생기므로, 페이지 안 플레이어로 같은 곡을 지금 위치에서 다시 읽힌다
+    fallbackView.executeJavaScript(`(() => {
+      const p = document.getElementById('movie_player');
+      const v = document.querySelector('video');
+      if (!p || !p.loadVideoById || !v) return false;
+      const paused = v.paused;
+      p.loadVideoById(${JSON.stringify(id)}, v.currentTime);
+      if (paused) setTimeout(() => { const nv = document.querySelector('video'); if (nv) nv.pause(); }, 1500);
+      return true;
+    })()`).then((ok) => diag('reopen', { id, mode: 'fallback', ok })).catch(() => {});
+    return;
+  }
+  if (!playerReady) return;
+  try {
+    const state = player.getPlayerState();
+    const startSeconds = player.getCurrentTime();
+    if (state === YT.PlayerState.PLAYING || state === YT.PlayerState.BUFFERING) player.loadVideoById({ videoId: id, startSeconds });
+    else if (state === YT.PlayerState.PAUSED) player.cueVideoById({ videoId: id, startSeconds });
+    else return;
+    applyVolume();
+    diag('reopen', { id, mode: 'embed', t: Math.round(startSeconds) });
+  } catch {}
+}
+
+// 소리 끊김 진단 기록(main이 userData/audio-diag.log에 시각과 함께 남긴다 — chromium-audio.log와 맞춰 본다)
+function diag(kind, data) {
+  try { window.winctl.diag(kind, data); } catch {}
 }
 
 function onFallbackConsoleMessage(e) {
@@ -393,7 +448,11 @@ function onFallbackConsoleMessage(e) {
     return;
   }
   clearTimeout(adGateTimer);
-  adGateTimer = setTimeout(() => { try { fallbackView.setAudioMuted(false); } catch {} }, 250);
+  adGateTimer = setTimeout(() => {
+    gateMuted = false;
+    if (!audioResetting) try { fallbackView.setAudioMuted(false); } catch {}
+    diag('gate', { open: true });
+  }, 250);
 }
 fallbackView.addEventListener('console-message', onFallbackConsoleMessage);
 
@@ -403,6 +462,7 @@ fallbackView.addEventListener('console-message', onFallbackConsoleMessage);
 function handleAdBlockEnforcement() {
   if (!fallbackActive) return;
   const id = fallbackVideoId;
+  diag('enforced', { id });
   if (adEvasionEnabled) {
     // 구식 '광고 강제 스킵'을 켜 둔 상태였다면 그것부터 영구히 끈다 — 재생 중인 광고를 조작하는 방식
     // (무음·16배속·끝점프·페이지 안 스킵 클릭)은 플레이어가 직접 감지한다. 사용자 귀는 호스트 오디오 게이트가 막는다.
@@ -459,7 +519,10 @@ async function pollSkipClick() {
       return (label.includes('건너뛰기') || /skip/i.test(label)) ? r : null;
     })()`);
   } catch {}
-  if (rect) window.fallbackctl.click(rect.x, rect.y);
+  if (rect) {
+    window.fallbackctl.click(rect.x, rect.y);
+    diag('skip', rect);
+  }
 }
 
 // 종료/이탈 감지: 영상이 끝났거나 유튜브 자동재생으로 다른 영상에 넘어가면 다음 곡으로
@@ -474,7 +537,13 @@ async function pollFallback(id) {
   } catch {}
   // 세션 교체 전에 시작한 비동기 폴링 결과로 새 웹뷰의 곡을 넘기지 않는다.
   if (view !== fallbackView || !fallbackActive || queue[queueIndex] !== id) return;
-  fallbackAdShowing = !!(st && st.ad);
+  const ad = !!(st && st.ad);
+  if (ad !== fallbackAdShowing) {
+    // 광고 중엔 오디오 게이트가 소리를 막는다 — 영상을 최소화해 두면 무음의 이유가 안 보이므로 하단 바에 알린다
+    npBadge.textContent = ad ? '직접 재생 · 광고 중(소리 꺼 둠)' : '직접 재생';
+    diag('ad', { on: ad, t: st && Math.round(st.t), d: st && Math.round(st.d) });
+  }
+  fallbackAdShowing = ad;
   if (st && st.vid === id) {
     fallbackSeenId = id;
     // 게스트로는 로그인이 필요한 곡(연령 제한 등) → 로그인돼 있으면 계정 세션으로 다시 연다
@@ -510,6 +579,7 @@ async function pollFallback(id) {
   // 광고 재생 중에는 종료 판정을 보류 (광고 종료를 곡 종료로 오인 방지)
   if (st.ad) return;
   if (st.ended || (st.vid && st.vid !== id)) {
+    diag('ended', { id, mode: 'fallback', t: Math.round(st.t), d: Math.round(st.d) });
     stopFallback();
     nextTrack();
   }
@@ -716,6 +786,7 @@ fallbackView.addEventListener('dom-ready', onFallbackReady);
 
 function onPlayerStateChange(event) {
   if (event.data === YT.PlayerState.ENDED) {
+    diag('ended', { id: queue[queueIndex], mode: 'embed' });
     nextTrack();
     return;
   }
@@ -1007,6 +1078,7 @@ function playCurrent() {
     return;
   }
   scheduleLyricsPrefetch();
+  diag('track', { id, i: queueIndex, mode: fallbackIds.has(id) || precisePlaybackActive ? 'fallback' : 'embed' });
   if (fallbackIds.has(id) || precisePlaybackActive) {
     startFallback(id);
     return;
@@ -1041,6 +1113,7 @@ function playCurrent() {
 }
 
 function togglePlayback() {
+  diag('toggle', { mode: fallbackActive ? 'fallback' : 'embed' });
   if (fallbackActive) {
     fallbackView.executeJavaScript(`(() => {
       const v = document.querySelector('video');

@@ -34,6 +34,8 @@ contextBridge.exposeInMainWorld('winctl', {
   // 오디오 가드: 볼륨 상한을 모든 유튜브 프레임에 뿌리고, 임베드에 가드가 심겼는지 확인
   setAudio: (state) => ipcRenderer.send('audio:set', state),
   audioGuard: () => ipcRenderer.invoke('audio:guard'),
+  diag: (kind, data) => ipcRenderer.send('diag:log', kind, data), // 소리 끊김 진단 기록(audio-diag.log)
+  onAudioReset: (callback) => ipcRenderer.on('audio:reset', (_event, ms) => callback(ms)), // 오디오 출력 자동 복구(main) 중
 });
 
 contextBridge.exposeInMainWorld('lyrics', {

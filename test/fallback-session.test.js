@@ -38,6 +38,7 @@ function fixture() {
     unplayableIds: new Set(), markUnplayable() {}, absorbElementFullscreen() {}, fallbackAdGate() {},
     player: { stopVideo() {} }, placeholder: {}, watchdogTimer: null, stallTimer: null, fallbackPollTimer: null, skipPollTimer: null,
     accountState: { loggedIn: true },
+    npBadge: { textContent: '' }, diag() {},
     window: { fallbackctl: { prepare: async () => true } },
   });
   vm.runInContext([
@@ -158,4 +159,19 @@ test('the page is opened only after main has prepared the interception, and neve
   release(true);
   await tick();
   assert.equal(ctx.fallbackView.src, '');
+});
+
+test('an ad on the direct-playback page shows on the now-playing badge (video may be minimized) and is logged, and clears when it ends', async () => {
+  const { ctx } = fixture();
+  const logged = [];
+  ctx.diag = (kind, data) => { if (kind === 'ad') logged.push(data.on); };
+  ctx.startFallback(ID);
+  ctx.fallbackView.executeJavaScript = async () => ({ vid: ID, t: 3, d: 30, ended: false, paused: false, ad: true });
+  await ctx.pollFallback(ID);
+  assert.match(ctx.npBadge.textContent, /광고/);
+  await ctx.pollFallback(ID); // 같은 상태가 이어지면 다시 기록하지 않는다
+  ctx.fallbackView.executeJavaScript = async () => ({ vid: ID, t: 1, d: 200, ended: false, paused: false, ad: false });
+  await ctx.pollFallback(ID);
+  assert.equal(ctx.npBadge.textContent, '직접 재생');
+  assert.deepEqual(logged, [true, false]);
 });
