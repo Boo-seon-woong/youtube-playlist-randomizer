@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Music Player 델타 적용",
+  "version": "1.0.0",
+  "description": "YouTube Music Player의 '델타를 텍스트로 복사' 결과를 지금 연 내 유튜브 재생목록에 곡별·일괄로 적용합니다.",
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["delta-parse.js", "content.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
+    }
+  ]
+}

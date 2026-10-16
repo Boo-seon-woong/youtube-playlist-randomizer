@@ -2299,6 +2299,10 @@ body.immersive #lyrics-overlay-info {
   color: var(--text-sub);
 }
 
+#ctx-menu button.ctx-now svg {
+  color: var(--accent);
+}
+
 #ctx-menu .ctx-sep {
   height: 1px;
   background: rgba(255, 255, 255, 0.1);
