@@ -2372,7 +2372,13 @@ function qualityCapSnippet(quality) {
     const apply = () => {
       const p = document.getElementById('movie_player');
       const cap = window.__ympQualityCap;
-      if (!p || typeof p.setPlaybackQualityRange !== 'function' || p.getPlaybackQuality() === cap) return;
+      if (!p || typeof p.setPlaybackQualityRange !== 'function') return;
+      if (!cap) { // 상한 해제(메인 창 영상을 다시 보일 때) — 유튜브 자동 화질로
+        if (window.__ympQualityCapped) { window.__ympQualityCapped = false; try { p.setPlaybackQualityRange('auto', 'auto'); } catch (e) {} }
+        return;
+      }
+      window.__ympQualityCapped = true;
+      if (p.getPlaybackQuality() === cap) return;
       try { p.setPlaybackQualityRange(cap, cap); } catch (e) {}
     };
     if (!window.__ympQualityHook) {
@@ -2390,6 +2396,14 @@ function capEmbedQuality(frame, quality) {
   frame.executeJavaScript(qualityCapSnippet(quality)).catch(() => {});
 }
 
+// 메인 창 임베드 화질 상한: 영상 최소화 중엔 'tiny'(144p) — 안 보이는 영상을 480p로 받느라 데이터가 소리만의 3~5배였다(실측).
+// 소리만 받는 방법은 임베드 플레이어에 없다(화질 하한이 144p). null이면 상한 없음(유튜브 자동).
+let mainEmbedQuality = null;
+
+function capMainEmbed(frame) {
+  capEmbedQuality(frame, mainEmbedQuality); // null이면 걸어 둔 상한을 푼다(스니펫이 처리)
+}
+
 function refreshEmbedChrome(wc) {
   if (!wc || wc.isDestroyed()) return;
   // 곡마다 불린다 — 임베드 iframe이 그 사이 새로 로드됐어도 가드를 다시 심어 둔다(이미 있으면 무시됨).
@@ -2397,7 +2411,7 @@ function refreshEmbedChrome(wc) {
   const isMain = mainWindow && !mainWindow.isDestroyed() && wc === mainWindow.webContents;
   try {
     for (const frame of wc.mainFrame.framesInSubtree) {
-      if (isMain) installAudioGuard(frame);
+      if (isMain) { installAudioGuard(frame); capMainEmbed(frame); }
       else capEmbedQuality(frame, 'small');
       hideEmbedChrome(frame);
     }
@@ -2637,6 +2651,7 @@ function createWindow(port) {
     let frame = null;
     try { frame = webFrameMain.fromId(frameProcessId, frameRoutingId); } catch {}
     installAudioGuard(frame); // 볼륨 상한·소리 받기 — 소리가 나는 임베드에만 (가사 창 미러는 음소거라 제외)
+    if (mainEmbedQuality) capEmbedQuality(frame, mainEmbedQuality);
     try { hideEmbedChrome(frame); } catch {}
   });
   // F11(기본 메뉴의 전체화면 토글) 등 앱 버튼을 거치지 않은 경로로 전체화면이 바뀌어도
@@ -2798,6 +2813,10 @@ app.whenReady().then(async () => {
   ipcMain.handle('app:version', () => app.getVersion());
   // 곡이 바뀔 때마다(임베드 프레임이 새로 준비될 수 있으므로) 유튜브 UI 숨김 CSS를 다시 심는다
   ipcMain.on('embed:refresh-chrome', (event) => refreshEmbedChrome(event.sender));
+  ipcMain.on('embed:quality', (event, quality) => {
+    mainEmbedQuality = quality === 'tiny' ? 'tiny' : null;
+    try { for (const frame of event.sender.mainFrame.framesInSubtree) capMainEmbed(frame); } catch {}
+  });
   // 플로팅 창의 설정 버튼 → 플로팅 창 옆에 별도 설정 팝업 (메인 창의 디자인 설정 섹션과 같은 값을 공유)
   ipcMain.on('lyrics:settings:open', showLyricsSettingsWindow);
   ipcMain.on('lyrics:settings:close', () => {

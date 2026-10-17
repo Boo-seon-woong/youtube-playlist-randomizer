@@ -2264,6 +2264,8 @@ function syncAddForm() {
   document.getElementById('add-toggle-btn').classList.toggle('active', open);
 }
 
+let embedQualityCapped = null; // 마지막으로 main에 알린 임베드 화질 상한 상태(null = 아직 안 알림)
+
 function applyLayout() {
   computeAutoRail();
   const sidebarRail = layout.sidebarRail || autoRail.sidebar;
@@ -2276,6 +2278,12 @@ function applyLayout() {
   document.body.classList.toggle('queue-rail', queueRail);
   syncAddForm();
   document.body.classList.toggle('center-min', centerCollapsed());
+  // 영상을 최소화해 둔 동안(곡 구성·검색 오버레이가 덮을 때 포함)은 임베드를 144p로 받아 데이터를 줄인다 — 전체화면이면 원래대로
+  const capQuality = !!layout.centerMin && !document.body.classList.contains('immersive');
+  if (capQuality !== embedQualityCapped) {
+    embedQualityCapped = capQuality;
+    try { window.appinfo.embedQuality(capQuality ? 'tiny' : null); } catch {}
+  }
   minimizeBtn.classList.toggle('active', !!layout.centerMin);
   minimizeBtn.title = layout.centerMin ? '영상 다시 표시' : '영상 최소화 — 화면 구성에서 숨기고 목록을 넓게 (재생은 계속)';
   const leftBtn = document.querySelector('#resize-left .resizer-btn');

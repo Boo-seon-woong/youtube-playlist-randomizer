@@ -28,6 +28,13 @@
   display: none !important;
 }
 
+/* 페이지 자체는 스크롤되지 않는다 — 창을 작게 줄이면 문서 전체에 가로·세로 스크롤바가 생겨 화면이 끌려 다녔다(사용자 신고).
+   넘치는 내용은 목록·대기열처럼 패널 안에서만 스크롤하고, 패널은 줄어들 수 있는 만큼 줄어든 뒤 잘린다. */
+html,
+body {
+  overflow: hidden;
+}
+
 body {
   display: flex;
   flex-direction: column;
@@ -208,6 +215,8 @@ input {
   border-radius: var(--radius);
   padding: 16px 12px 8px;
   gap: 14px;
+  min-height: 0;
+  overflow: hidden;
 }
 
 #sidebar-head {
@@ -223,6 +232,9 @@ input {
   gap: 10px;
   font-size: 15px;
   font-weight: 700;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap; /* 좁은 창에서 제목이 두세 줄로 접혀 머리줄이 높아지지 않게 */
 }
 
 #sidebar h1 svg {
@@ -933,6 +945,8 @@ body.add-hidden #add-form {
 #queue-panel {
   width: 320px;
   flex-shrink: 0;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--panel);
@@ -947,6 +961,8 @@ body.add-hidden #add-form {
   font-size: 15px;
   font-weight: 700;
   padding: 0 8px 12px;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 #queue-count {
@@ -1248,7 +1264,7 @@ body.add-hidden #add-form {
   height: 76px;
   flex-shrink: 0;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   padding: 0 16px;
   background: var(--bg-base);
@@ -2738,4 +2754,37 @@ body.immersive #lyrics-kind {
 @media (max-height: 720px) {
   #topbar { height: 48px; }
   #controls { height: 66px; }
+}
+
+/* 아주 낮은 창: 바·패널 여백을 더 줄인다 */
+@media (max-height: 480px) {
+  #topbar { height: 40px; }
+  #search-form { height: 30px; }
+  #app { padding: 6px 6px 0; }
+  #sidebar { padding: 10px 8px 6px; gap: 8px; }
+  #queue-panel { padding: 10px 6px 6px; }
+}
+
+/* 좁은 창: 하단 바를 두 줄로 — 윗줄 재생 버튼·진행 바, 아랫줄 지금 곡 + 오른쪽 버튼들(한 줄에 다 넣으면 버튼끼리 겹쳤다) */
+@media (max-width: 760px) {
+  #controls {
+    height: auto;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'center center' 'np right';
+    row-gap: 2px;
+    padding: 4px 8px 6px;
+  }
+  #controls-center { grid-area: center; }
+  #np { grid-area: np; gap: 8px; }
+  #controls-right { grid-area: right; flex-wrap: wrap; }
+  #np-thumb { width: 34px; height: 34px; }
+  #np-title { font-size: 12px; }
+  #progress-row { width: min(560px, calc(100vw - 32px)); }
+  .ctl-btn { width: 32px; height: 32px; }
+  #controls-right .ctl-btn { width: 28px; height: 28px; }
+  #controls-right .ctl-btn svg { width: 16px; height: 16px; }
+  #guest-badge, #account-name { display: none; }
+  #login-btn { padding: 6px 12px; white-space: nowrap; }
+  #topbar { padding: 0 8px; }
+  #search-form { max-width: 50vw; }
 }

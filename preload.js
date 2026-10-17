@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('uiSettings', {
 contextBridge.exposeInMainWorld('appinfo', {
   version: () => ipcRenderer.invoke('app:version'),
   refreshEmbedChrome: () => ipcRenderer.send('embed:refresh-chrome'),
+  embedQuality: (quality) => ipcRenderer.send('embed:quality', quality),
 });
 
 contextBridge.exposeInMainWorld('winctl', {
