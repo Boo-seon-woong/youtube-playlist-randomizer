@@ -8,7 +8,7 @@
 | `playlist-recs.js` | 재생목록 단위 추천 — 두 가수를 함께 담은 공개 재생목록에 같이 실린 곡을 모아 고른다(재생목록 동시 등장). 순수 Node, 검색·수집은 main이 넘긴다 |
 | `ad-netprune.js` | 직접 재생 광고 제거 — 웹뷰에 CDP Fetch를 걸어 워치페이지 HTML·`/player` 응답의 광고를 페이지가 받기 전에 '광고 없음' 자리표시로 바꾼다(페이지 안 무조작, 유튜브 감지기 0건 실측). 순수 변환 함수는 `test/ad-netprune.test.js` |
 | `preload.js` | contextBridge — 렌더러에 `store` / `titles` / `playlist` / `uiSettings` / `winctl` / `account` / `ytsearch` / `lyrics` API 노출 |
-| `renderer.js` | UI와 재생 로직 전부 — 자체 대기열, iframe 플레이어 제어, 폴백 재생, 몰입 모드, 사이드바 폴더 관리, 우클릭 컨텍스트 메뉴, 계정 섹션·검색 패널·가사 재생 위치 전달, 영상 위 가사 보기 오버레이, 디자인 설정 안의 플로팅 가사 창 설정 |
+| `web/js/` (렌더러, 브라우저 기본 ES 모듈 — 번들러 없음) | 진입점 `main.js`가 각 모듈의 `init()`을 순서대로 부르고 시작 시 저장값을 복원한다. `core/` = 재생·데이터·상태(임베드 `player.js`, 자체 대기열 `queue.js`, 재생목록→대기열 `sources.js`, 직접 재생·오디오 게이트·차단 안내 `fallback.js`, `volume.js`, `immersive.js`, 저장 재생목록·내 편집 `playlists.js`, `account.js`, `theme.js`/`layout.js`/`settings.js`, 가사 보기 오버레이 `lyrics-view.js`, 플로팅 가사 창 설정 상태 `lyrics-settings.js`, 지금 곡 상태 `now-playing.js`) — 화면 모듈을 import하지 않고 `core/events.js`(동기 on/emit)로 알린다. `views/` = 사이드바(+`sidebar-dnd.js`)·곡 구성·검색·추천·대기열·세부 정보·설정/사운드 창·하단/상단 바·키보드. `ui/` = 아이콘·토스트·우클릭 메뉴·DOM 도우미. 가변 상태는 소유 모듈 하나가 `export let`(읽기 전용 실시간 바인딩)으로 내보내고, 다른 모듈은 그 모듈의 setter로만 바꾼다 |
 | `index.html`, `styles.css` | Spotify를 참고한 다크 테마 — 상단 바(로고·검색·계정) + 검은 프레임 위 패널 3개(저장 목록 / 플레이어 / 대기열) + 하단 전폭 재생 바 |
 | `lyrics.html`, `lyrics.css`, `lyrics.js` | 투명 플로팅 가사 창 — 왼쪽 미러 영상(임베드가 막힌 곡은 썸네일, 곡 정보 오버레이·재생바·재생/볼륨 컨트롤) + 오른쪽 이전/현재/다음 블록(줄마다 칩 배경), 마우스를 올리면 설정(톱니) 버튼만(검색·재시도·숨기기는 제거 — 가사 검색은 메인 창, 표시 토글은 Alt+3/설정), 드래그 위치 저장 |
 
@@ -259,7 +259,7 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
 - **contextBridge 전역과 같은 이름의 최상위 `let`은 SyntaxError를 낸다** ("Identifier 'account'
   has already been declared") — 렌더러 스크립트 전체가 실행되지 않는다. 브리지 이름과 렌더러
   상태 변수 이름을 겹치지 않게 할 것 (`window.account` ↔ `accountState`).
-- **iframe API 로드 경쟁**: 캐시된 리로드에서는 `www-widgetapi`가 renderer.js보다 먼저 실행을
+- **iframe API 로드 경쟁**: 캐시된 리로드에서는 `www-widgetapi`가 렌더러 모듈(web/js/core/player.js `initPlayer`)보다 먼저 실행을
   끝내 `onYouTubeIframeAPIReady`가 영영 불리지 않을 수 있다 → 콜백 정의 직후
   `window.YT && YT.Player`면 직접 호출하는 가드 필요.
 - **광고 도메인을 워치페이지(webview)에서까지 차단하면 유튜브가 광고 차단으로 감지**해
@@ -545,7 +545,7 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
 ## 플로팅 가사
 
 하단 재생 바의 책 버튼은 별도 `BrowserWindow`를 열어 항상 위 가사 창을 표시한다.
-현재 곡의 제목·아티스트·재생 위치·재생시간은 `renderer.js`가 250ms 주기로 전달하고, 가사 창은
+현재 곡의 제목·아티스트·재생 위치·재생시간은 렌더러(`web/js/core/player.js`·`fallback.js`)가 250ms 주기로 전달하고, 가사 창은
 다음 기준시각까지 진행 위치를 보간해 현재 줄을 갱신한다.
 
 - **테두리 크기 조절 (v1.42.0)**: 프레임 없는 투명 창이라 OS 테두리가 없고, 히트박스 모드(`setIgnoreMouseEvents(true,{forward})`)
@@ -1084,7 +1084,7 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   착각하지 않도록, 재생이 실제로 3초 이상 나아갔는데도 무음일 때만 배속을 내린다.
   (참고: 로컬 재생목록 8개 중 3개만 색인돼 있던 것은 저장소가 생긴 v1.34 이후 나머지를 틀지 않아서다 — 틀거나 열면 그때 색인된다.)
 
-### 가사 종류 표시 (renderer.js `lyricsKindRows`)
+### 가사 종류 표시 (web/js/core/lyrics-view.js `lyricsKindRows`)
 - v1.44.0: 플레이어 **왼쪽 위**, 커서가 그 구석(340×160px, `LYRICS_KIND_ZONE`) 안에서 움직일 때만 1.8초. 항목마다 이름표
   (가사·시간 맞춤·번역·저장)를 붙였다 — 예전 한 줄 요약은 뜻이 불분명하다는 지적.
 - (예전) 플레이어 오른쪽 위(전체화면에선 ✕ 왼쪽), 마우스를 움직일 때만 1.8초(전체화면은 커서 폴링으로 움직임 감지).

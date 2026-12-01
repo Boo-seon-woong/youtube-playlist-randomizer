@@ -2,7 +2,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync(require.resolve('../web/renderer.js'), 'utf8');
+// 렌더러는 ES 모듈(web/js/)로 나뉘었다 — 직접 재생 로직은 core/fallback.js. 함수 본문만 잘라 vm에서 돌리고,
+// import로 받던 이름(대기열·플레이어·events.emit 등)은 아래 fixture가 전역으로 대신 넣는다.
+const source = fs.readFileSync(require.resolve('../web/js/core/fallback.js'), 'utf8');
 function extract(name) {
   const start = source.indexOf(`function ${name}(`);
   return source.slice(start, source.indexOf('\n}', start) + 2);
@@ -21,6 +23,7 @@ function fixture() {
     getWebContentsId() { return 7; },
     getURL() { return this.src || 'about:blank'; },
   });
+  const npBadge = { textContent: '' };
   const ctx = vm.createContext({
     fallbackView: view(), document: { createElement: view },
     GUEST_PLAYBACK_PARTITION: 'guest-playback', guestIdentity: 0,
@@ -34,11 +37,12 @@ function fixture() {
     showToast(msg) { calls.push(['toast', msg]); },
     stopFallback() { calls.push(['stop']); }, nextTrack() { calls.push(['next']); }, playCurrent() { calls.push(['playCurrent']); },
     queue: [ID], queueIndex: 0, fallbackStall: 0,
-    titleCache: new Map(), publishLyricsState() {}, setNowPlaying() {}, updateQueueHighlight() {},
-    unplayableIds: new Set(), markUnplayable() {}, absorbElementFullscreen() {}, fallbackAdGate() {},
-    player: { stopVideo() {} }, placeholder: {}, watchdogTimer: null, stallTimer: null, fallbackPollTimer: null, skipPollTimer: null,
-    accountState: { loggedIn: true },
-    npBadge: { textContent: '' }, diag() {},
+    titleCache: new Map(), publishLyricsState() {}, setNowPlaying() {},
+    unplayableIds: new Set(), absorbElementFullscreen() {}, fallbackAdGate() {},
+    player: { stopVideo() {} }, placeholder: {}, clearWatchdogs() {}, fallbackPollTimer: null, skipPollTimer: null,
+    accountState: { loggedIn: true }, saveSettings() {},
+    // 하단 바 배지는 이제 events.emit('np:badge', 문구)로 알린다
+    npBadge, emit(name, value) { if (name === 'np:badge') npBadge.textContent = value; }, diag() {},
     window: { fallbackctl: { prepare: async () => true } },
   });
   vm.runInContext([
