@@ -1,6 +1,6 @@
 // 직접 재생(폴백 웹뷰): 네트워크 단계 광고 제거 연결 · 곡 열기 준비 · 신뢰 클릭 · f 키 / 메인 창 추적 도메인 차단
 const { app, session, ipcMain, webContents } = require('electron');
-const { attachAdNetPrune } = require('../lib/ad-netprune');
+const { attachAdNetPrune, resetGuestVisitor } = require('../lib/ad-netprune');
 const ctx = require('./context');
 
 // 추적 도메인만 막는다. **광고 송출 도메인(doubleclick·googlesyndication 등)은 더 이상 막지 않는다** —
@@ -74,6 +74,9 @@ function registerIpc() {
     if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return false;
     const ok = await adNetPruneFor(wc);
     try { await wc.session.clearStorageData({ origin: 'https://www.youtube.com', storages: ['serviceworkers'] }); } catch {}
+    // 게스트 세션만: 곡마다 새 방문자 → 서버가 프리롤을 배정하지 않아 SABR 4초 대기(유형 5 문맥)가 없다(실측 7.2초 → 3~4초).
+    // 계정 세션(기본 세션, 로그인 필요한 곡)은 절대 지우지 않는다.
+    if (wc.session !== session.defaultSession) { try { await resetGuestVisitor(wc.session); } catch {} }
     return ok;
   });
 

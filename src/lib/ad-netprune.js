@@ -124,4 +124,15 @@ async function attachAdNetPrune(wc) {
   });
 }
 
-module.exports = { attachAdNetPrune, transformWatchHtml, transformPlayerJson, stripPlayerResponse, jsonEnd };
+// 직접 재생 게스트 세션을 곡마다 '처음 온 방문자'로 되돌린다(쿠키만 지운다 — HTTP 캐시는 남겨 페이지 로드는 그대로 빠르다).
+// 광고가 잡힌 곡은 응답의 광고를 걷어내도 시작이 4~5초 늦었다. 원인은 서버다(2026-12 실측, SABR 응답 해독):
+// 서버가 워치페이지를 만들 때 프리롤을 배정하면 첫 videoplayback(SABR) 응답에 미디어 대신 SABR_CONTEXT_UPDATE(유형 5,
+// 대기 4000ms) + NEXT_REQUEST_POLICY.backoff_time_ms=4000을 보내고, 광고 영상 스트림을 받아 가기 전엔 본편을 주지 않는다.
+// 광고 없이 재생하는 클라이언트는 매번 4초를 그냥 기다린다(backoff를 지워 보면 서버가 4초가 찰 때까지 빈 응답만 준다).
+// 광고를 본 기록이 없는 방문자는 곡마다 광고가 배정되지만, 쿠키 없는 첫 방문 페이지에는 프리롤이 배정되지 않았다
+// (7곡×2회 모두 linear 0, 유형 5 대기 0건, 감지기 0건). 계정 세션(기본 세션)에는 절대 쓰지 않는다 — 로그인이 풀린다.
+async function resetGuestVisitor(ses) {
+  await ses.clearStorageData({ storages: ['cookies'] });
+}
+
+module.exports = { attachAdNetPrune, resetGuestVisitor, transformWatchHtml, transformPlayerJson, stripPlayerResponse, jsonEnd };

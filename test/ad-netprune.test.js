@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { transformWatchHtml, transformPlayerJson, stripPlayerResponse, jsonEnd } = require('../src/lib/ad-netprune');
+const { transformWatchHtml, transformPlayerJson, stripPlayerResponse, jsonEnd, resetGuestVisitor } = require('../src/lib/ad-netprune');
 
 const START_CONFIG = { adPlacementConfig: { kind: 'AD_PLACEMENT_KIND_START', adTimeOffset: { offsetStartMilliseconds: '0', offsetEndMilliseconds: '-1' }, hideCueRangeMarker: true } };
 const LOGGING = { serializedSlotAdServingDataEntry: 'ChMI' };
@@ -78,4 +78,10 @@ test('/player JSON is pruned for player-response shaped objects, including wrapp
   // 플레이어 응답 모양이 아닌 객체(유튜브의 왕복 검사용 시험 JSON 같은 것)는 건드리지 않는다
   assert.equal(transformPlayerJson('{"adPlacements":true,"playerAds":true,"playerConfig":{}}'), null);
   assert.equal(transformPlayerJson('not json'), null);
+});
+
+test('resetGuestVisitor clears only cookies (the HTTP cache stays, so pages still load fast)', async () => {
+  const calls = [];
+  await resetGuestVisitor({ clearStorageData: async (opts) => { calls.push(opts); } });
+  assert.deepEqual(calls, [{ storages: ['cookies'] }]);
 });
