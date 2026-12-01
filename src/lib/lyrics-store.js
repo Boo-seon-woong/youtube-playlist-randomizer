@@ -22,7 +22,7 @@ const crypto = require('crypto');
 const SAFE_ID = /^[\w-]{6,20}$/;
 const LIMIT_BYTES = 1024 * 1024 * 1024;
 // 다시 받을 수 있는 출처(lyrics-search.js fetchLyricsByRef) — 그 밖(직접 붙여넣기 등)은 본문을 둔다
-const REFETCHABLE = new Set(['alsong', 'lrclib', 'netease', 'bugs', 'utaten', 'genius', 'uta5', 'desc']);
+const REFETCHABLE = new Set(['alsong', 'lrclib', 'netease', 'bugs', 'utaten', 'genius', 'uta5', 'desc', 'kugou']);
 
 // 줄 글자 지문 — 받은 본문이 저장 때와 같은 가사인지
 function lineSig(texts) {

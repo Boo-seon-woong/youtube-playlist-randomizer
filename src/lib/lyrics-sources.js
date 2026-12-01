@@ -340,8 +340,11 @@ async function identifySongUncached(queries, durationMs) {
       const titleOk = titles.some((t) => nameMatches(r.title, t));
       const artistOk = artists.some((a) => nameMatches(r.artist, a));
       const durOk = durationMs > 0 && r.duration > 0 && Math.abs(r.duration - durationMs) <= Math.max(3000, durationMs * 0.03);
+      // 제목이 '포함'으로만 맞으면(君色アプリコット ⊃ アプリコット) 길이 일치만으로는 약하다 — 가수까지 맞아야 한다
+      // (실측: いよわ「アプリコット」 → 길이가 우연히 같은 LOVE PANIC!「君色アプリコット」를 원어 곡명으로 잡아 다른 곡 가사가 채택됐다)
+      const titleExact = titles.some((t) => loose(r.title) === loose(t) || (romaLoose(r.title).length >= 3 && romaLoose(r.title) === romaLoose(t)));
       // 1순위 결과의 제목 일치(로마자로 같은 것 포함 — ぐぬぬ ↔ GUNUNU)는 그 자체로 강한 증거
-      if (titleOk && (artistOk || durOk)) found.push({ ...r, strong: true, score: 2 + (artistOk ? 2 : 0) + (durOk ? 1 : 0) });
+      if (titleOk && (artistOk || (durOk && titleExact))) found.push({ ...r, strong: true, score: 2 + (artistOk ? 2 : 0) + (durOk ? 1 : 0) });
       else if (titleOk && rank === 0) found.push({ ...r, strong: false, titleOnly: true, score: 1 });
       // 제목이 안 맞고 가수·길이만 맞는 결과는 약하다 — 같은 가수의 비슷한 길이 다른 곡일 수 있다(실측: 人生パッパラパー →
       // "Dopamine Loop"). 제목이 맞는 결과와 길이가 같은(같은 음원의 다른 나라 표기 — Pop & Cute ↔ ポッペンキュート,

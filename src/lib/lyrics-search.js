@@ -84,7 +84,10 @@ function textMatchScore(value, query) {
   const wanted = normalizeMatch(query);
   if (!actual || !wanted) return 0;
   if (actual === wanted) return 1;
-  if (actual.includes(wanted) || wanted.includes(actual)) return 0.75;
+  // 포함 관계는 짧은 쪽이 두 글자 이상이고 긴 쪽의 1/4 이상일 때만 — 가수 칸이 "k"·"d"·"ss" 같은 쓰레기 등록본이
+  // "みきとp mikitop"에 들어 있다고 가수 일치로 받던 문제(실측: 소녀 레이 → 가수 "k"의 다른 가사)
+  const short = Math.min(actual.length, wanted.length);
+  if (short >= 2 && short * 4 >= Math.max(actual.length, wanted.length) && (actual.includes(wanted) || wanted.includes(actual))) return 0.75;
   return 0;
 }
 
@@ -227,8 +230,15 @@ function splitArtistTitle(input, channel = '') {
   if (tie && tie[1].trim() && (text.match(/[「『]/g) || []).length >= 2) {
     return [withLabel({ title: tie[1].trim(), artist: (tie[2] || '').trim(), titleOnly: true })];
   }
-  const quoted = text.match(/^(.*?)(?:^|\s)['‘“"]([^'’”"]+)['’”"](?=\s|$)/)
-    || text.match(/^(.*?)[「『《]([^」』》]+)[」』》]/);
+  let quoted = text.match(/^(.*?)(?:^|\s)['‘“"]([^'’”"]+)['’”"](?=\s|$)/);
+  // 따옴표 앞에 구분자가 있고 그 뒤로 다른 말이 이어지면 따옴표는 곡명이 아니라 문장 속 인용이다
+  // ("ピノキオピー - Aじゃないか feat. … / Isn’t it “A”" → 곡명이 "A"로 잡혀 못 찾았다). "TAK - ‘냐냐냐츄냐’"처럼 구분자 바로 뒤면 곡명.
+  if (quoted) {
+    const seps = [...quoted[1].replace(BRACKET_RE, (m) => MASK_CHAR.repeat(m.length)).matchAll(SEPARATOR_RE)];
+    const last = seps[seps.length - 1];
+    if (last && quoted[1].slice(last.index + last[0].length).trim()) quoted = null;
+  }
+  quoted = quoted || text.match(/^(.*?)[「『《]([^」』》]+)[」』》]/);
   if (quoted && quoted[2].trim() && quoted[1].trim()) {
     return [withLabel({ title: quoted[2].trim(), artist: quoted[1].trim(), titleOnly: true })];
   }
@@ -423,6 +433,7 @@ function bestCandidateTitleScore(candidate, titles, withBrackets = false) {
   return candidateTitleVariants(candidate, withBrackets).reduce((best, variant) => Math.max(best, bestTitleScore(variant, titles)), 0);
 }
 
+const INSTRUMENTAL_RE = /instrumental|\binst\.?(?:[)\]）】]|$)|off\s*vocal|karaoke|カラオケ|伴奏|纯音乐|純音樂|반주/i;
 function lyricMatchScore(candidate, queries, targetDuration = 0) {
   const title = bestCandidateTitleScore(candidate, queries.titles, true); // 채택에 아티스트 일치가 필요한 비교 — 괄호 병기 제목 포함
   const primary = bestCandidateTitleScore(candidate, queries.primaryTitles || queries.titles);
@@ -435,6 +446,10 @@ function lyricMatchScore(candidate, queries, targetDuration = 0) {
   const unknownArtist = !candidate.artist || /알\s*수\s*없음|unknown/i.test(candidate.artist)
     || artistCore.length > 40 || normalizeMatch(candidate.artist) === normalizeMatch(candidate.title);
   const raw = bestTitleScore(candidate.title, queries.titles); // 정제 없이 제목 그대로의 일치도 (동점 정리용)
+  // 반주·노래방 등록본("양치기 소녀 (Instrumental)")은 제목이 같아도 가사가 아니다 — 우리 제목에 그런 표기가 없으면 받지 않는다
+  if (INSTRUMENTAL_RE.test(String(candidate.title || '')) && !(queries.titles || []).some((t) => INSTRUMENTAL_RE.test(t))) {
+    return { title, artist, raw: bestTitleScore(candidate.title, queries.titles), accepted: false };
+  }
   let accepted = !unknownArtist && title >= 0.8 && (artist > 0 || !hasArtistQuery);
   // 커버 영상: 제목이 정확히 같으면 원곡 가수의 가사도 받는다(곡이 맞는지는 자동 싱크의 소리 판정이 확인한다)
   if (!accepted && queries.cover && primary === 1 && !unknownArtist && (!queries.expectJapanese || candidateIsJapanese(candidate))) accepted = true;
@@ -703,6 +718,77 @@ async function neteaseLyricLines(id) {
   return { lines: synced.length ? synced : plain, plain: !synced.length };
 }
 
+// ── Kugou(酷狗): 중국 음원 서비스지만 일본·한국 곡(보컬로이드·애니·K-pop)의 사람이 맞춘 싱크 가사가 많고 곡 길이를
+// 준다(키·로그인 없는 공개 엔드포인트 — 데스크톱 클라이언트가 쓰는 것). QQ Music(같은 TME 계열 — 가사 목록이 대부분 겹친다)은
+// 검색 10번 남짓이면 빈 결과(code 2001)로 막혀 뺐다(2026-12-01 실측). NetEase와 같은 방식: 검색어(가수+곡명)로 곡을 찾고,
+// 메타데이터로 채택 기준을 통과한 상위 2곡만 가사를 받는다. 측정: test/lyrics-eval/eval-store.js (들은 글자로 채점).
+// 가사 맨 앞에 "곡명 - 가수"·"词：…"·"曲：…" 같은 머리줄을 전주 구간에 고르게 박아 둔다 — 떼어 낸다.
+const LRC_CREDIT_RE = /^(?:作?[词詞曲]|[编編]曲|作[词詞]|制作人?|製作|监制|混音|母带|和声|录音|吉他|贝斯|鼓|弦乐|键盘|出品|发行|企划|统筹|op|sp|lyricist|lyrics|composer|arranger|producer|vocal|歌|唄|演唱)\s*[:：]/i;
+const LRC_NOTICE_RE = /著作权|版权|未经.*许可|翻译由|纯音乐|請欣賞|请欣赏|暂无歌词/;
+function stripLrcHeader(lines, title) {
+  const titleKey = normalizeMatch(title);
+  return (lines || []).filter((line, i) => {
+    const first = String(line.text).split('\n')[0];
+    if (LRC_NOTICE_RE.test(first)) return false;
+    if (i >= 8) return true;
+    if (LRC_CREDIT_RE.test(first)) return false;
+    // "アイドル - YOASOBI (ヨアソビ)" 머리줄 (곡명이 들어 있는 "A - B" 꼴)
+    return !(/\s[-–—]\s/.test(first) && titleKey && normalizeMatch(first).includes(titleKey));
+  });
+}
+
+// 검색 키워드: 가수가 있는 조합 앞의 2개 ("가수 곡명")
+function artistKeywords(queries, max = 2) {
+  const out = [];
+  for (const pair of queries.pairs) {
+    const k = `${pair.artist || ''} ${pair.title}`.trim();
+    if (pair.artist && k && !out.includes(k)) out.push(k);
+    if (out.length >= max) break;
+  }
+  if (!out.length && queries.pairs[0]) out.push(queries.pairs[0].title);
+  return out;
+}
+
+async function pickAndResolve(source, list, queries, targetDuration, fetchLines) {
+  const picked = rankLyricCandidates(list, queries, targetDuration).filter((c) => c.match.accepted).slice(0, 2);
+  const resolved = await mapLimit(picked, 2, async (song) => {
+    const body = await fetchLines(song);
+    if (!body) return null;
+    const { match, ...rest } = song;
+    return { ...rest, lines: body.lines, plain: body.plain, hasKorean: body.lines.some((l) => hasHangul(l.text)) };
+  });
+  return resolved.filter(Boolean);
+}
+
+function lrcBody(text, title) {
+  if (!text) return null;
+  const synced = stripLrcHeader(parseLrc(text), title);
+  if (synced.length >= 4) return { lines: synced, plain: false };
+  return null;
+}
+
+async function fetchKugouCandidates(queries, targetDuration = 0) {
+  const songs = new Map();
+  const lists = await mapLimit(artistKeywords(queries), 2, (k) => fetchJson(`http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=${encodeURIComponent(k)}&page=1&pagesize=10&showtype=1`));
+  for (const json of lists) {
+    for (const s of (json && json.data && json.data.info) || []) {
+      if (!s.hash || songs.has(s.hash)) continue;
+      songs.set(s.hash, lyricCandidate('kugou', { id: `${s.hash}`, title: s.songname, artist: s.singername, album: s.album_name, duration: (Number(s.duration) || 0) * 1000 }));
+    }
+  }
+  return pickAndResolve('kugou', [...songs.values()], queries, targetDuration, (song) => kugouLyricLines(song.id, song.duration, song.title));
+}
+
+// id = 곡 hash. 가사 후보 검색(hash+길이) → 1순위 가사 내려받기(base64 LRC)
+async function kugouLyricLines(hash, duration, title = '') {
+  const found = await fetchJson(`http://lyrics.kugou.com/search?ver=1&man=yes&client=pc&hash=${encodeURIComponent(hash)}${duration ? `&duration=${Math.round(duration)}` : ''}`);
+  const cand = found && (found.candidates || [])[0];
+  if (!cand) return null;
+  const dl = await fetchJson(`http://lyrics.kugou.com/download?ver=1&client=pc&id=${cand.id}&accesskey=${cand.accesskey}&fmt=lrc&charset=utf8`);
+  if (!dl || !dl.content) return null;
+  return lrcBody(Buffer.from(dl.content, 'base64').toString('utf8'), title || cand.song);
+}
+
 // 조합을 순서대로 검색하되 첫 결과에서 멈추지 않는다 — 앞 조합이 이름만 비슷한 엉뚱한 곡을 돌려주고
 // 진짜 곡은 뒤 조합에서 나오는 경우가 있어, 채택 기준을 통과하는 후보가 나올 때까지(최대 6조합) 모아 병합한다.
 async function fetchAlsongCandidates(queries) {
@@ -830,6 +916,19 @@ function lyricOverlap(a, b) {
   return shared / Math.min(A.size, B.size);
 }
 
+// 출처별 '앞당겨 둔' 시각 보정 — 사람이 맞춘 싱크 가사는 노래가 시작되는 순간보다 일찍 찍혀 있다(가라오케 관례).
+// 사용자 PC에 기록된 들은 글자로 잰 줄 시작 시각(앱 자동 싱크와 같은 계산: 정렬 + SYNC_CAL 250ms) 대비 등록본 시각의 차이 중앙값
+// (test/lyrics-eval/eval-store.js, 2026-12-01): 알송 +690ms(97곡, p25 450 / p75 1090), NetEase +520ms(14곡), LRCLIB +460ms(13곡),
+// Kugou +390ms(13곡). Bugs는 표본이 없어 그대로 둔다.
+// 공식 음원(…- Topic) 영상에서도 +370~590ms라 영상 전주 길이 탓이 아니다. 자동 싱크(소리)가 돌면 그 결과가 이 값을 덮어쓴다
+// (main timedFromResult는 남은 차이만 보고 옮긴다). 중앙값보다 조금 작게 — 늦게 뜨는 것이 일찍 뜨는 것보다 거슬린다.
+const SOURCE_LEAD_MS = { alsong: 600, netease: 450, lrclib: 400, kugou: 350 };
+function leadFix(c) {
+  const ms = c && !c.plain && !c.timeline && SOURCE_LEAD_MS[c.source];
+  if (!ms || !(c.lines || []).length) return c;
+  return { ...c, leadFixMs: ms, lines: c.lines.map((l) => ({ ...l, time: l.time + ms })) };
+}
+
 const withTimeout = (promise, ms) => Promise.race([
   Promise.resolve(promise).catch(() => null),
   new Promise((resolve) => setTimeout(() => resolve(null), ms)),
@@ -851,6 +950,9 @@ async function findLyricsCandidates(title, artist, targetDuration, opts = {}) {
     if (alt && alt.title) videoQueries = mergeQueries(videoQueries, buildLyricQueries(alt.title, alt.artist), false);
   }
   let card = await withTimeout(opts.musicInfo, 1500); // 카드는 보통 0.2~0.4초 — 늦으면 영상 제목만으로 간다
+  // 가수 칸이 빈 카드는 곡 카드가 아니다(인물·게임 카드 — 실측: Pop & Cute 영상의 카드 = "도쿄 마나카"/"" → 그 이름이 곡명으로
+  // 쓰여 "Doomer - 도쿄 마나카"라는 다른 곡 가사가 '제목 일치'로 채택됐다)
+  if (card && !String(card.artist || '').trim()) card = null;
   if (!card || !card.title) card = cardFromDescription(await withTimeout(opts.description, 300)) || card;
   let queries = card && card.title ? mergeQueries(buildCardQueries(card), videoQueries) : videoQueries;
   // 설명란 타임라인(모음 영상의 트랙리스트) — 적힌 시각이 곧 싱크다. 다른 출처·자동 싱크 없이 바로 쓴다
@@ -902,7 +1004,8 @@ async function findLyricsCandidates(title, artist, targetDuration, opts = {}) {
     fetchLrclibCandidates(queries, targetDuration),
     fetchNeteaseCandidates(queries, targetDuration),
     fetchBugsCandidates(queries, strictAccept).then((list) => list.map(asCandidate)).catch(() => []),
-  ]).then(([lrclib, netease, bugs]) => rankLyricCandidates([...lrclib, ...netease, ...bugs].filter(langOk), queries, targetDuration)
+    fetchKugouCandidates(queries, targetDuration).catch(() => []),
+  ]).then(([lrclib, netease, bugs, kugou]) => rankLyricCandidates([...lrclib, ...netease, ...bugs, ...kugou].filter(langOk), queries, targetDuration)
     .filter((c) => c.match.accepted));
 
   const alsong = (await resolveAlsongCandidates(queries, targetDuration)).filter((c) => c.match.accepted);
@@ -924,7 +1027,7 @@ async function findLyricsCandidates(title, artist, targetDuration, opts = {}) {
       if (alternatives.some((a) => lyricOverlap(c.lines, a.lines) >= 0.7)) continue;
       alternatives.push(c);
     }
-    return { best, alternatives, extras };
+    return { best: leadFix(best), alternatives: alternatives.map(leadFix), extras };
   };
 
   // 사용자가 "싱크 가사 무시하고 텍스트 가사 찾기"를 누름 — 싱크 가사가 엉터리이거나 다른 곡일 때. 텍스트 출처(설명란·utaten·
@@ -1004,20 +1107,21 @@ async function searchAllLyrics(title, artist) {
   const queries = buildLyricQueries(title, artist);
   const loose = (hit) => bestCandidateTitleScore({ title: hit.title }, queries.titles) >= 0.5;
   const asCandidate = (c) => ({ ...lyricCandidate(c.source, c), plain: !!c.plain });
-  const [alsong, lrclib, netease, bugs, utaten, genius] = await Promise.all([
+  const [alsong, lrclib, netease, kugou, bugs, utaten, genius] = await Promise.all([
     resolveAlsongCandidates(queries, 0),
     fetchLrclibCandidates(queries, 0),
     fetchNeteaseCandidates(queries, 0),
+    fetchKugouCandidates(queries, 0).catch(() => []),
     fetchBugsCandidates(queries, loose).catch(() => []),
     fetchUtatenCandidates(queries, loose).catch(() => []),
     fetchGeniusCandidates(queries, loose).catch(() => []),
   ]);
-  const others = rankLyricCandidates([...lrclib, ...netease, ...bugs.map(asCandidate), ...utaten.map(asCandidate), ...genius.map(asCandidate)], queries, 0);
+  const others = rankLyricCandidates([...lrclib, ...netease, ...kugou, ...bugs.map(asCandidate), ...utaten.map(asCandidate), ...genius.map(asCandidate)], queries, 0);
   const hasKoreanAlsong = alsong.some((candidate) => candidate.hasKorean);
   return [
     ...alsong.map((candidate) => markLyricLanguage(candidate, !hasKoreanAlsong)),
     ...others.map((candidate) => ({ ...markLyricLanguage(candidate, !hasKoreanAlsong), ...(candidate.plain ? { plain: true, fallbackNotice: '싱크 없는 가사' } : {}) })),
-  ].slice(0, 24);
+  ].slice(0, 24).map(leadFix);
 }
 
 // 검색 전후로 읽어 그 사이 요청이 끝내 실패했는지 판단한다 (실패 + 못 찾음 = 캐시하지 말고 나중에 다시)
@@ -1044,6 +1148,7 @@ async function fetchLyricsByRef(ref, opts = {}) {
         break;
       }
       case 'netease': lines = ((await neteaseLyricLines(id)) || {}).lines || []; break;
+      case 'kugou': lines = ((await kugouLyricLines(id, Number(ref.duration) || 0, ref.title)) || {}).lines || []; break;
       case 'bugs': lines = ((await bugsLyrics(id)) || {}).lines || []; break;
       case 'utaten': lines = ((await utatenLyricsByRef(id)) || {}).lines || []; break;
       case 'genius': lines = ((await geniusLyricsById(id)) || {}).lines || []; break;
@@ -1074,6 +1179,7 @@ function lyricFailureCount() {
 }
 
 module.exports = {
+  fetchKugouCandidates,
   fetchLyricsByRef,
   parsePlainLyrics,
   lyricFailureCount,
