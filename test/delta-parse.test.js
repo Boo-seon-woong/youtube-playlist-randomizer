@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { parseDelta } = require('../delta-extension/delta-parse.js');
 
-// renderer.js playlistDeltaText가 실제로 내는 모양
+// web/js/core/playlists.js playlistDeltaText가 실제로 내는 모양
 const SAMPLE = [
   '# YouTube Music Player 재생목록 델타 v1',
   '# 재생목록: 내 j-pop',

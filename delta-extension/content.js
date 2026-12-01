@@ -11,7 +11,7 @@
 
   const cfg = (k) => (window.ytcfg && window.ytcfg.get ? window.ytcfg.get(k) : undefined);
 
-  // ── InnerTube (앱 main.js authHeaders/innertube와 같은 SAPISIDHASH 방식) ──
+  // ── InnerTube (앱 src/main/youtube/innertube.js authHeaders/innertube와 같은 SAPISIDHASH 방식) ──
   function cookie(name) {
     const m = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/[$.]/g, '\\$&') + '=([^;]*)'));
     return m ? m[1] : null;
@@ -75,7 +75,7 @@
     return l.contentId ? { id: l.contentId, setVideoId: findSetVideoId(l) } : null;
   }
 
-  // 앱 main.js collectPlaylistNodes와 같은 규칙: 영상이 든 첫 배열만 재생목록 본문이고, 토큰도 그 배열 것만.
+  // 앱 src/main/youtube/playlist.js collectPlaylistNodes와 같은 규칙: 영상이 든 첫 배열만 재생목록 본문이고, 토큰도 그 배열 것만.
   // 앱과 달리 재생 불가(비공개·삭제) 곡도 남긴다 — 그 곡도 지울 수 있어야 하므로.
   function collect(node, out) {
     if (!node || typeof node !== 'object' || out.done) return;
