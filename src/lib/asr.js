@@ -1,5 +1,5 @@
 // 음성 인식(whisper.cpp) 실행기 — 16kHz 모노 PCM 조각을 whisper-cli로 글자 + 시각으로 바꾼다.
-// 가사 워커(mt-worker.js)가 부른다. whisper-cli는 별도 프로세스로 띄우고 IDLE 우선순위로 내려 게임 등 전면 앱이
+// 가사 워커(src/worker/lyrics-worker.js)가 부른다. whisper-cli는 별도 프로세스로 띄우고 IDLE 우선순위로 내려 게임 등 전면 앱이
 // 항상 CPU를 먼저 가져가게 한다. 모델: models/ggml-small-q8_0.bin(264MB) — 정답 싱크가 있는 곡 실측에서
 // base는 노래를 거의 못 알아들었고(들은 글자 96/1251), small-q8_0이 small(f16)보다 빠르면서(145초 곡: 4스레드
 // 28초) 줄 99%가 ±1초 안이었다. large-v3-turbo는 조금 더 정확하지만 4배 무거워 실시간 처리에 맞지 않는다.
