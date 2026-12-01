@@ -38,6 +38,7 @@ APP="dist/YouTube Music Player-win32-x64/resources/app/node_modules"
 rm -rf "$APP/kuromoji/test" "$APP/kuromoji/demo"
 # 동봉 파일(gitignore — 저장소에는 없다, 없으면 그 기능만 꺼진다):
 #   models/ggml-small-q8_0.bin(264MB, 자동 싱크 음성 인식) — https://huggingface.co/ggerganov/whisper.cpp
+#   (그래픽카드용 ggml-large-v3-turbo-q5_0.bin 574MB는 동봉하지 않는다 — 앱이 처음 쓸 때 userData/models로 받는다)
 #   asr/win-x64 — whisper.cpp b5130 whisper-bin-x64.zip의 Release/에서 whisper-cli.exe, whisper.dll, ggml*.dll
 #   asr/win-x64-vk(그래픽카드 판) — CrispASR v0.8.41 crispasr-windows-x86_64-vulkan.zip의 crispasr.exe·crispasr.dll·ggml*.dll(+LICENSE)
 #   (asr/linux-x64는 개발용 — package:win이 뺀다)

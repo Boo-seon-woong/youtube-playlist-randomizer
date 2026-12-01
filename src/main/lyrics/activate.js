@@ -1,6 +1,6 @@
 // 가사가 정해질 때(검색·캐시·저장본·직접 선택) 1차 싱크·자동 싱크 등록, 자동 싱크 결과 반영
 const L = require('./state');
-const { SYNC_CAL_MS, syncMeta, syncEngine, setSyncResultHandler, lyricsLang, withTimes, prepareLyrics, candidateOf, sameBody } = require('./sync');
+const { SYNC_CAL_MS, syncMeta, syncEngine, setSyncResultHandler, syncLang, withTimes, prepareLyrics, candidateOf, sameBody } = require('./sync');
 const { requestAnalysis, updateCapture } = require('./capture');
 const { saveLyricsToStore } = require('./persist');
 const { augmentForeignLyrics } = require('./foreign');
@@ -35,7 +35,7 @@ function activateLyrics(key, data, opts = {}) {
   }
   // 설명란 타임라인은 적힌 시각이 곧 싱크 — 소리로 맞추지 않는다(노래 가사가 아니라 맞지도 않고 연산만 든다)
   if (L.settings.autoSync && L.asrReady && !meta.complete && !prepared.timeline) {
-    syncEngine.setCurrent(vid, { durationMs: L.state.duration, lang: lyricsLang(meta.candidates[meta.chosen]), candidates: meta.candidates, doneWindows: meta.doneWindows });
+    syncEngine.setCurrent(vid, { durationMs: L.state.duration, lang: syncLang(meta.candidates, meta.chosen), candidates: meta.candidates, doneWindows: meta.doneWindows });
     requestAnalysis(vid, 'current');
   } else {
     syncEngine.setCurrent(vid, null);
@@ -48,6 +48,8 @@ function activateLyrics(key, data, opts = {}) {
 function timedFromResult(cand, result, r) {
   const info = { progress: r.progress, complete: r.complete, verdict: result.verdict, precision: Math.round(result.score.precision * 100) / 100 };
   if (cand.origin === 'text') {
+    // 소리와 확실히 안 맞는 텍스트 가사(번역·다른 곡)에 정렬 시각을 입히면 엉터리 싱크가 된다 — 대략 싱크(같은 간격) 그대로 둔다
+    if (result.verdict === 'mismatch') return { ...cand, plain: false, origin: 'text', sync: { kind: 'rough', ...info } };
     const times = result.times.map((t) => t + SYNC_CAL_MS);
     return { ...withTimes(cand, times), plain: false, origin: 'text', sync: { kind: r.complete ? 'auto' : 'auto-partial', ...info } };
   }
@@ -144,7 +146,7 @@ function registerSyncTarget(vid, data, durationMs) {
   const candidates = [candidateOf(prepared)];
   for (const c of alt.alternatives || []) { const cc = candidateOf(c); if (!candidates.some((x) => sameBody(x, cc))) candidates.push(cc); }
   syncMeta.set(vid, { candidates, chosen: 0, userSelected: false, extras: alt.extras || null, extrasMerged: !alt.extras, doneWindows: [], complete: false, fromStore: false, lastSaveAt: 0 });
-  syncEngine.ensure(vid, { durationMs, lang: lyricsLang(candidates[0]), candidates });
+  syncEngine.ensure(vid, { durationMs, lang: syncLang(candidates, 0), candidates });
   requestAnalysis(vid, 'next');
 }
 

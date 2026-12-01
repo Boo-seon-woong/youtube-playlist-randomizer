@@ -2,7 +2,11 @@
 // 가사 워커(src/worker/lyrics-worker.js)가 부른다. whisper-cli는 별도 프로세스로 띄우고 IDLE 우선순위로 내려 게임 등 전면 앱이
 // 항상 CPU를 먼저 가져가게 한다. 모델: models/ggml-small-q8_0.bin(264MB) — 정답 싱크가 있는 곡 실측에서
 // base는 노래를 거의 못 알아들었고(들은 글자 96/1251), small-q8_0이 small(f16)보다 빠르면서(145초 곡: 4스레드
-// 28초) 줄 99%가 ±1초 안이었다. large-v3-turbo는 조금 더 정확하지만 4배 무거워 실시간 처리에 맞지 않는다.
+// 28초) 줄 99%가 ±1초 안이었다. large-v3-turbo는 조금 더 정확하지만 CPU로는 4배 무거워 실시간 처리에 맞지 않는다.
+// 그래픽카드로 돌 때만 large-v3-turbo-q5_0(574MB, 처음 쓸 때 userData/models로 받는다 — ensureGpuModel)을 쓴다. 실측(2026-12,
+// RTX 4060 노트북, 75곡 = 싱크 판정이 '불확실·불일치'였던 53곡 + 맞던 한·일 22곡): 곡별 최고 연속 일치율이 small보다 낮아진
+// 곡 0, 0.1 넘게 오른 곡 20(평균 +0.05~0.09 — 보컬로이드 등 '불확실' 30곡 0.44→0.53, 그중 '일치' 판정 25→29), 30초 창
+// 6.9~8.7초(small CPU) → 4.4~5.4초. 모델을 받는 동안·CPU로 돌 때(양보 중 포함)는 small 그대로.
 // 바이너리: asr/win-x64(whisper.cpp b5130 공식 whisper-bin-x64.zip — MSVC 런타임은 Windows에 기본 설치된 것을 쓴다),
 // 개발용 리눅스는 asr/linux-x64(직접 빌드, LD_LIBRARY_PATH로 .so를 찾는다).
 // 그래픽카드 판: asr/win-x64-vk = CrispASR v0.8.41(whisper.cpp 파생, MIT) crispasr-windows-x86_64-vulkan.zip — whisper-cli와
@@ -18,6 +22,9 @@ const { spawn, execFile } = require('child_process');
 
 const MODEL = path.join(MODELS_DIR, 'ggml-small-q8_0.bin');
 const GPU_BIN = path.join(ASR_DIR, 'win-x64-vk', 'crispasr.exe');
+const GPU_MODEL_FILE = 'ggml-large-v3-turbo-q5_0.bin';
+const GPU_MODEL_SIZE = 574041195;
+const GPU_MODEL_URL = `https://huggingface.co/ggerganov/whisper.cpp/resolve/main/${GPU_MODEL_FILE}`;
 let gpuDevice; // undefined = 아직 모름, null = 없음(또는 이번 실행에서 실패), { index, name }
 let gpuProbe = null;
 
@@ -135,7 +142,30 @@ function dropRepeats(segs) {
 let seq = 0;
 let current = null; // 지금 돌고 있는 whisper 프로세스(취소용)
 
-// pcm: Int16Array(16kHz 모노). opts: { lang, threads, offsetMs, prompt, dtw, durationMs, gpu }
+// 그래픽카드용 모델: dir에 있으면 그 경로, 없으면 받기 시작하고 null(받는 동안은 small). 외장 그래픽카드가 없으면 받지 않는다.
+let gpuModelJob = null;
+function ensureGpuModel(dir) {
+  const file = path.join(dir, GPU_MODEL_FILE);
+  try { if (fs.statSync(file).size === GPU_MODEL_SIZE) return Promise.resolve(file); } catch {}
+  if (!gpuModelJob) {
+    gpuModelJob = probeGpu().then(async (dev) => {
+      if (!dev) return null;
+      const part = `${file}.part`;
+      fs.mkdirSync(dir, { recursive: true });
+      const res = await fetch(GPU_MODEL_URL);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const { Readable } = require('stream');
+      const { pipeline } = require('stream/promises');
+      await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(part));
+      if (fs.statSync(part).size !== GPU_MODEL_SIZE) throw new Error('size mismatch');
+      fs.renameSync(part, file);
+      return file;
+    }).catch(() => { gpuModelJob = null; return null; }); // 실패하면 다음 기회에 다시
+  }
+  return gpuModelJob;
+}
+
+// pcm: Int16Array(16kHz 모노). opts: { lang, threads, offsetMs, prompt, dtw, durationMs, gpu, gpuModel }
 // gpu: 외장 그래픽카드가 있으면 그쪽으로 — 실패하면(취소 제외) 이번 실행 동안은 CPU 판만 쓰고 이 창도 CPU로 다시 한다.
 function transcribe(pcm, opts = {}) {
   return (opts.gpu ? probeGpu() : Promise.resolve(null)).then((dev) => {
@@ -160,13 +190,15 @@ function runWhisper(pcm, opts, gpu) {
     // -bs 1 -bo 1: 탐욕 디코딩(빔 5 대비 30초 창 17.0→12.9초, 정확도 차이 없음 — 실측)
     // 그래픽카드 판은 CPU를 멜 계산·토큰 고르기에만 쓴다 — 2스레드면 충분
     const threads = gpu ? 2 : opts.threads || 2;
-    const args = ['-m', MODEL, '-f', wav, '-l', opts.lang || 'auto', '-t', String(threads), '-ojf', '-of', base, '-np', '-bs', '1', '-bo', '1'];
+    // 그래픽카드면 turbo(있을 때) — DTW 시각 프리셋은 모델 구조에 맞춰야 한다
+    const turbo = gpu && opts.gpuModel && fs.existsSync(opts.gpuModel);
+    const args = ['-m', turbo ? opts.gpuModel : MODEL, '-f', wav, '-l', opts.lang || 'auto', '-t', String(threads), '-ojf', '-of', base, '-np', '-bs', '1', '-bo', '1'];
     if (gpu) args.push('-dev', '0');
     // -d: 이 길이까지만 처리 — whisper는 마지막 조각이 창 끝보다 일찍 끝나면 남은 몇 초를 위해 인코더를 한 번 더(30초 분량)
     // 돌린다(실측: 30초 창마다 인코더 2회). 창의 앞부분만 확정하고 다음 창을 그 지점부터 시작하면 그 낭비가 거의 없다.
     if (opts.durationMs > 0) args.push('-d', String(Math.round(opts.durationMs)));
     if (opts.prompt) args.push('--prompt', String(opts.prompt).slice(0, 400));
-    if (opts.dtw) args.push('-dtw', 'small', '-nfa'); // DTW는 flash attention과 함께 못 쓴다(켜져 있으면 t_dtw가 -1)
+    if (opts.dtw) args.push('-dtw', turbo ? 'large.v3.turbo' : 'small', '-nfa'); // DTW는 flash attention과 함께 못 쓴다(켜져 있으면 t_dtw가 -1)
     const child = spawn(bin, args, { env, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
     current = child;
     try { os.setPriority(child.pid, os.constants.priority.PRIORITY_LOW); } catch {}
@@ -194,4 +226,4 @@ function cancelCurrent() {
   if (current) { current.cancelled = true; try { current.kill(); } catch {} }
 }
 
-module.exports = { available, transcribe, cancelCurrent, parseWhisperJson, wavBuffer, MODEL };
+module.exports = { available, ensureGpuModel, transcribe, cancelCurrent, parseWhisperJson, wavBuffer, MODEL };

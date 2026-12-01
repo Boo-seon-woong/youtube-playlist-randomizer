@@ -19,7 +19,7 @@ async function handleSyncJob(data) {
   if (data.type === 'asr') {
     const asr = require('../lib/asr');
     const run = asrBusy.then(() => asr.transcribe(Int16Array.from(data.pcm), {
-      lang: data.lang, offsetMs: data.offsetMs, prompt: data.prompt, threads: data.threads || 2, dtw: true, durationMs: data.durationMs || 0, gpu: !!data.gpu,
+      lang: data.lang, offsetMs: data.offsetMs, prompt: data.prompt, threads: data.threads || 2, dtw: true, durationMs: data.durationMs || 0, gpu: !!data.gpu, gpuModel: data.gpuModel || null,
     }));
     asrBusy = run.catch(() => {});
     return run;

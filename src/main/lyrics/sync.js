@@ -1,6 +1,8 @@
 // 자동 싱크 엔진(SyncEngine)과 곡별 싱크 상태(syncMeta), 가사 시각 도우미
 const os = require('os');
-const { BrowserWindow } = require('electron');
+const path = require('path');
+const { app, BrowserWindow } = require('electron');
+const { ensureGpuModel } = require('../../lib/asr');
 const { SyncEngine } = require('../../lib/lyrics-sync');
 const { evenTimes } = require('../../lib/lyrics-align');
 const L = require('./state');
@@ -42,10 +44,14 @@ function setSyncResultHandler(fn) {
   syncResultHandler = fn;
 }
 
+// 그래픽카드 음성 인식용 모델(large-v3-turbo) — 처음 그래픽카드로 돌 때 userData/models로 받는다(asr.js ensureGpuModel)
+let gpuModel = null;
 const syncEngine = new SyncEngine({
   runAsr: (job) => {
     const quiet = othersInFront();
-    return runWorkerJob({ type: 'asr', pcm: job.pcm, lang: job.lang, offsetMs: job.offsetMs, prompt: job.prompt, durationMs: job.durationMs, threads: quiet ? 2 : ASR_THREADS, gpu: L.settings.asrGpu && !quiet });
+    const gpu = L.settings.asrGpu && !quiet;
+    if (gpu && !gpuModel) ensureGpuModel(path.join(app.getPath('userData'), 'models')).then((f) => { if (f) gpuModel = f; });
+    return runWorkerJob({ type: 'asr', pcm: job.pcm, lang: job.lang, offsetMs: job.offsetMs, prompt: job.prompt, durationMs: job.durationMs, threads: quiet ? 2 : ASR_THREADS, gpu, gpuModel });
   },
   runAlign: (job) => runWorkerJob({ type: 'align', candidates: job.candidates.map((c) => ({ lines: c.lines })), heard: job.heard, durationMs: job.durationMs, heardUntil: job.heardUntil }),
   onResult: (vid, r) => syncResultHandler(vid, r),
@@ -58,6 +64,17 @@ function lyricsLang(data) {
   if (/[가-힣]/.test(text)) return 'ko';
   if (/[一-鿿]/.test(text)) return 'zh';
   return /[a-z]/i.test(text) ? 'en' : 'auto';
+}
+
+// 음성 인식에 지정할 언어 — 고른 가사 하나로 정하면, 그 가사가 틀렸을 때(일본어 곡에 설명란의 한국어 번역 가사가 뽑힘) 노래를
+// 엉뚱한 언어로 받아 적어 틀린 가사와 '그럭저럭' 맞아 버리고 맞는 후보로 바꿀 길도 막힌다(실측: 설명란 번역 가사 4곡이 이 꼴).
+// 후보끼리 언어가 갈리거나 고른 것이 설명란 텍스트(번역일 수 있음)면 whisper가 소리로 언어를 고르게 둔다.
+function syncLang(candidates, chosen = 0) {
+  const pick = candidates[chosen];
+  if (!pick) return 'auto';
+  const lang = lyricsLang(pick);
+  if (pick.source === 'desc') return 'auto';
+  return candidates.every((c) => lyricsLang(c) === lang) ? lang : 'auto';
 }
 
 // 줄 시각만 바꾼다(보강된 가사면 원본 줄도 같이)
@@ -92,4 +109,4 @@ function sameBody(a, b) {
   return a.source === b.source && String(a.id) === String(b.id) ? true : fp(a) === fp(b);
 }
 
-module.exports = { SYNC_CAL_MS, syncMeta, syncEngine, setSyncResultHandler, othersInFront, lyricsLang, withTimes, prepareLyrics, candidateOf, sameBody };
+module.exports = { SYNC_CAL_MS, syncMeta, syncEngine, setSyncResultHandler, othersInFront, lyricsLang, syncLang, withTimes, prepareLyrics, candidateOf, sameBody };
