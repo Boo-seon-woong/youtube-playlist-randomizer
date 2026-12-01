@@ -2,7 +2,7 @@
 // OK(정답 곡) / WRONG(다른 곡 연결) / MISS(못 찾음)로 판정한다. 결과는 report-<label>.json에도 남긴다.
 const fs = require('fs');
 const path = require('path');
-const ls = require('/root/2026/prac/youtube_music/lyrics-search.js');
+const ls = require('/root/2026/prac/youtube_music/src/lib/lyrics-search.js');
 
 const DIR = path.dirname(__filename);
 const corpus = JSON.parse(fs.readFileSync(path.join(DIR, 'corpus.json'), 'utf8'))

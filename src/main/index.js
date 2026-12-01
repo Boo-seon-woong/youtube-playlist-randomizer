@@ -4,15 +4,16 @@ const os = require('os');
 const fs = require('fs');
 const http = require('http');
 const crypto = require('crypto');
-const { hasHangul, buildLyricQueries, resolveLyricCandidate, findLyricsCandidates, searchAllLyrics, lyricFailureCount, parseLrc, parsePlainLyrics, fetchLyricsByRef } = require('./lyrics-search');
-const { LyricsStore, localListIds, addedLists, lineSig } = require('./lyrics-store');
-const { SyncEngine } = require('./lyrics-sync');
-const asrRunner = require('./asr');
-const { evenTimes } = require('./lyrics-align');
-const { extractDescriptionTimeline } = require('./lyrics-sources');
-const { recommendForPlaylist } = require('./playlist-recs');
-const { translateLines: webTranslateLines } = require('./web-translate');
-const { attachAdNetPrune } = require('./ad-netprune');
+const { ROOT, WEB_DIR, SRC_DIR } = require('../paths');
+const { hasHangul, buildLyricQueries, resolveLyricCandidate, findLyricsCandidates, searchAllLyrics, lyricFailureCount, parseLrc, parsePlainLyrics, fetchLyricsByRef } = require('../lib/lyrics-search');
+const { LyricsStore, localListIds, addedLists, lineSig } = require('../lib/lyrics-store');
+const { SyncEngine } = require('../lib/lyrics-sync');
+const asrRunner = require('../lib/asr');
+const { evenTimes } = require('../lib/lyrics-align');
+const { extractDescriptionTimeline } = require('../lib/lyrics-sources');
+const { recommendForPlaylist } = require('../lib/playlist-recs');
+const { translateLines: webTranslateLines } = require('../lib/web-translate');
+const { attachAdNetPrune } = require('../lib/ad-netprune');
 
 // WSLg의 GPU 합성 버그로 영상이 창 밖에 그려지거나 검게 나오는 문제 방지 (Windows 네이티브에서는 불필요)
 if (process.platform === 'linux') app.disableHardwareAcceleration();
@@ -85,8 +86,8 @@ function startServer() {
   return new Promise((resolve) => {
     const server = http.createServer((req, res) => {
       const urlPath = req.url === '/' ? '/index.html' : req.url.split('?')[0];
-      const filePath = path.join(__dirname, path.normalize(urlPath));
-      if (!filePath.startsWith(__dirname) || !fs.existsSync(filePath)) {
+      const filePath = path.join(WEB_DIR, path.normalize(urlPath));
+      if (!filePath.startsWith(WEB_DIR + path.sep) || !fs.existsSync(filePath)) {
         res.writeHead(404);
         return res.end();
       }
@@ -380,7 +381,7 @@ function getMtWorker() {
   clearTimeout(mtWorkerIdleTimer);
   if (!mtWorker) {
     const { utilityProcess } = require('electron');
-    mtWorker = utilityProcess.fork(path.join(__dirname, 'mt-worker.js'), [], { serviceName: 'lyrics-mt' });
+    mtWorker = utilityProcess.fork(path.join(SRC_DIR, 'worker', 'lyrics-worker.js'), [], { serviceName: 'lyrics-mt' });
     mtWorker.on('message', (msg) => {
       const job = msg && mtJobs.get(msg.id);
       if (!job) return;
@@ -920,7 +921,7 @@ function deleteCurrentLyrics() {
 // 소리를 받는다(analysis-capture.js — 음높이 보존 끔 → 원래 시간축 16kHz). 지금 곡(싱크 미완)을 먼저, 그다음 미리 찾은 다음 곡.
 // 곡 길이의 약 1/5에 소리를 다 받으므로, 지금 곡은 재생보다 훨씬 앞서 정밀 싱크가 끝나고 다음 곡은 시작 전에 끝난다.
 // 임베드가 막힌 곡(오류 150 등)은 실패로 표시하고 예전처럼 재생 중 실시간 받기로 한다.
-const ANALYSIS_CODE = fs.readFileSync(path.join(__dirname, 'analysis-capture.js'), 'utf8');
+const ANALYSIS_CODE = fs.readFileSync(path.join(SRC_DIR, 'inject', 'analysis-capture.js'), 'utf8');
 const analysis = { vid: '', startedAt: 0, lastProgressAt: 0, lastT: 0, injected: false, timer: null, queue: [], done: new Set(), failed: new Set() };
 
 function analysisEligible(vid) {
@@ -1442,7 +1443,7 @@ function showLyricsSettingsWindow() {
     skipTaskbar: true,
     alwaysOnTop: true,
     show: false,
-    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+    webPreferences: { preload: path.join(SRC_DIR, 'preload.js') },
   });
   lyricsSettingsWindow.setAlwaysOnTop(true, LYRICS_TOP_LEVEL);
   lyricsSettingsWindow.on('closed', () => { lyricsSettingsWindow = null; });
@@ -1793,7 +1794,7 @@ function showLyricsWindow() {
       alwaysOnTop: lyricsSettings.alwaysOnTop,
       show: false,
       // 가려져 있어도 가사 줄 이동과 미러 영상 동기화가 멈추지 않도록
-      webPreferences: { preload: path.join(__dirname, 'preload.js'), backgroundThrottling: false },
+      webPreferences: { preload: path.join(SRC_DIR, 'preload.js'), backgroundThrottling: false },
     });
     lyricsWindow.setAlwaysOnTop(lyricsSettings.alwaysOnTop, LYRICS_TOP_LEVEL);
     // 가사 창은 소리를 낼 일이 없다 — 미러 영상(coverMode 'video')은 유튜브 API의 mute()에만 기대고 볼륨 가드도 없으므로
@@ -2421,7 +2422,7 @@ function refreshEmbedChrome(wc) {
 // ── 오디오 가드: 볼륨 상한(누출 차단) + 자동 싱크용 소리 받기 — audio-guard.js 참고 ──
 // 앱 볼륨은 렌더러가 소유하지만, 실제 소리가 나는 곳은 유튜브 프레임(임베드 iframe·직접 재생 웹뷰)이다.
 // main이 현재 상태를 들고 있다가 그런 프레임이 뜰 때마다 가드를 심고, 바뀔 때마다 모든 프레임에 뿌린다.
-const AUDIO_GUARD_CODE = fs.readFileSync(path.join(__dirname, 'audio-guard.js'), 'utf8');
+const AUDIO_GUARD_CODE = fs.readFileSync(path.join(SRC_DIR, 'inject', 'audio-guard.js'), 'utf8');
 
 // 렌더러의 체감 볼륨 커브와 같은 식 (effectiveVolume): 0~100 → 진폭 0~1 (40dB 구간 dB 선형)
 function volumeToCap(volume) {
@@ -2637,9 +2638,9 @@ function createWindow(port) {
     // 메뉴 막대는 늘 숨긴다(F11·Ctrl+R 같은 기본 메뉴 단축키는 숨겨도 동작). autoHideMenuBar면 Alt를 누를 때마다
     // File/Edit/View/Window 막대가 튀어나와 화면이 밀린다 — Alt+1~5 전역 단축키를 쓰는 앱이라 매번 걸렸다(사용자 지적)
     autoHideMenuBar: false,
-    icon: path.join(__dirname, process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+    icon: path.join(ROOT, process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(SRC_DIR, 'preload.js'),
       webviewTag: true, // 임베드 차단 곡의 워치페이지 폴백 재생용
       backgroundThrottling: false, // 최소화 중에도 곡 종료 감지·진행 위치 전달이 계속 돌아야 한다
     },

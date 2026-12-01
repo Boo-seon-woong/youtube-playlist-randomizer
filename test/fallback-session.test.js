@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const source = fs.readFileSync(require.resolve('../renderer.js'), 'utf8');
+const source = fs.readFileSync(require.resolve('../web/renderer.js'), 'utf8');
 function extract(name) {
   const start = source.indexOf(`function ${name}(`);
   return source.slice(start, source.indexOf('\n}', start) + 2);

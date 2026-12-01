@@ -3,6 +3,7 @@
 // 못 내리는데, 그걸로는 게임 프레임 드랍(30%+)이 남았다. 이 프로세스는 IDLE 우선순위로 돌아
 // 시스템이 한가할 때만 CPU를 받는다 — 게임 등 전면 앱이 항상 우선한다. 일본어 발음(pronounce.js)도 여기서 한다.
 const path = require('path');
+const { MODELS_DIR } = require('../paths');
 const os = require('os');
 
 try { os.setPriority(os.constants.priority.PRIORITY_LOW); } catch {} // Windows에서 IDLE_PRIORITY_CLASS
@@ -12,7 +13,7 @@ try { os.setPriority(os.constants.priority.PRIORITY_LOW); } catch {} // Windows�
 // 반복하는 고장이 났다(사용자 PC 캐시 실측). 같은 가사 8줄 비교(2스레드): Hy-MT2 IQ4_XS = RSS 1.29GB, 줄당 약 2초,
 // "꿈이라면 얼마나 좋았을까요?" / Gemma3-270M·Qwen2.5-0.5B·Qwen3-0.6B·LMT-60-0.6B는 품질 미달로 탈락.
 // 1.25비트판(440MB)은 llama.cpp 전용 커널(STQ)이 정식 배포판에 없어 아직 못 쓴다.
-const MODEL_FILE = path.join(__dirname, 'models', 'Hy-MT2-1.8B-IQ4_XS.gguf');
+const MODEL_FILE = path.join(MODELS_DIR, 'Hy-MT2-1.8B-IQ4_XS.gguf');
 const PROMPT = 'Translate the following text into Korean. Note that you should only output the translated result without any additional explanation:\n\n';
 
 let translatorPromise = null;
@@ -72,15 +73,15 @@ const cancelled = new Set();
 let asrBusy = Promise.resolve();
 async function handleSyncJob(data) {
   if (data.type === 'asr') {
-    const asr = require('./asr');
+    const asr = require('../lib/asr');
     const run = asrBusy.then(() => asr.transcribe(Int16Array.from(data.pcm), {
       lang: data.lang, offsetMs: data.offsetMs, prompt: data.prompt, threads: data.threads || 2, dtw: true, durationMs: data.durationMs || 0, gpu: !!data.gpu,
     }));
     asrBusy = run.catch(() => {});
     return run;
   }
-  const { getTokenizer } = require('./pronounce');
-  const { alignLyrics, verdict } = require('./lyrics-align');
+  const { getTokenizer } = require('../lib/pronounce');
+  const { alignLyrics, verdict } = require('../lib/lyrics-align');
   const tokenizer = await getTokenizer();
   return (data.candidates || []).map((c) => {
     const r = alignLyrics(c.lines || [], data.heard || [], tokenizer, { durationMs: data.durationMs || 0, heardUntil: data.heardUntil || 0 });
@@ -91,7 +92,7 @@ async function handleSyncJob(data) {
 process.parentPort.on('message', async (e) => {
   const { id, lines, type } = e.data || {};
   if (type === 'cancel') { cancelled.add(id); return; }
-  if (type === 'asr-cancel') { try { require('./asr').cancelCurrent(); } catch {} return; }
+  if (type === 'asr-cancel') { try { require('../lib/asr').cancelCurrent(); } catch {} return; }
   if (type === 'asr' || type === 'align') {
     try {
       process.parentPort.postMessage({ type: 'done', id, result: await handleSyncJob(e.data) });
@@ -103,7 +104,7 @@ process.parentPort.on('message', async (e) => {
   if (!id || !Array.isArray(lines)) return;
   if (type === 'pron') {
     try {
-      const { pronounceLyrics } = require('./pronounce');
+      const { pronounceLyrics } = require('../lib/pronounce');
       const result = await pronounceLyrics(lines.map((text) => ({ text })));
       process.parentPort.postMessage({ type: 'done', id, result });
     } catch (err) {

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { LyricsStore, compactEntry, lineSig } = require('../lyrics-store');
+const { LyricsStore, compactEntry, lineSig } = require('../src/lib/lyrics-store');
 
 const lines = [{ time: 1000, text: '첫 줄\nfirst' }, { time: 5200, text: '둘째 줄' }];
 const v1 = { videoId: 'abcdefghijk', savedAt: '2026-10-01T00:00:00Z', doneWindows: [1], complete: true, data: { source: 'alsong', id: '123', title: 't', lines, sync: { kind: 'db-shifted' } }, augment: { x: 1 } };

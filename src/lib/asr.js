@@ -13,10 +13,11 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { MODELS_DIR, ASR_DIR } = require('../paths');
 const { spawn, execFile } = require('child_process');
 
-const MODEL = path.join(__dirname, 'models', 'ggml-small-q8_0.bin');
-const GPU_BIN = path.join(__dirname, 'asr', 'win-x64-vk', 'crispasr.exe');
+const MODEL = path.join(MODELS_DIR, 'ggml-small-q8_0.bin');
+const GPU_BIN = path.join(ASR_DIR, 'win-x64-vk', 'crispasr.exe');
 let gpuDevice; // undefined = 아직 모름, null = 없음(또는 이번 실행에서 실패), { index, name }
 let gpuProbe = null;
 
@@ -37,10 +38,10 @@ function probeGpu() {
 
 function binPaths() {
   if (process.platform === 'win32') {
-    const dir = path.join(__dirname, 'asr', 'win-x64');
+    const dir = path.join(ASR_DIR, 'win-x64');
     return { bin: path.join(dir, 'whisper-cli.exe'), dir, env: process.env };
   }
-  const dir = process.env.YMP_WHISPER_DIR || path.join(__dirname, 'asr', 'linux-x64');
+  const dir = process.env.YMP_WHISPER_DIR || path.join(ASR_DIR, 'linux-x64');
   return { bin: path.join(dir, 'whisper-cli'), dir, env: { ...process.env, LD_LIBRARY_PATH: `${dir}${process.env.LD_LIBRARY_PATH ? ':' + process.env.LD_LIBRARY_PATH : ''}` } };
 }
 

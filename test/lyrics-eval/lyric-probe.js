@@ -1,6 +1,6 @@
 // 가사 검색 안정성 측정: 같은 입력으로 N번 반복해 결과가 흔들리는지, 알송 요청이 몇 번 실패/타임아웃하는지 센다.
 const http = require('http');
-const ls = require('/root/2026/prac/youtube_music/lyrics-search.js');
+const ls = require('/root/2026/prac/youtube_music/src/lib/lyrics-search.js');
 
 // 알송 HTTP 호출 계측 (실패·타임아웃·소요 시간)
 const stats = { req: 0, err: 0, non200: 0, ms: [] };

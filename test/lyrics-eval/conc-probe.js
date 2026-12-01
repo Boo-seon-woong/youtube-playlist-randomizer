@@ -1,6 +1,6 @@
 // 알송 실패율이 동시 요청 수에 따라 달라지는지: 같은 검색 요청을 동시 1/4/16개로 쏴서 실패율 비교
 const http = require('http');
-const ENC = require('fs').readFileSync('/root/2026/prac/youtube_music/lyrics-search.js','utf8').match(/ALSong_ENC_DATA = '([0-9a-f]+)'/)[1];
+const ENC = require('fs').readFileSync('/root/2026/prac/youtube_music/src/lib/lyrics-search.js','utf8').match(/ALSong_ENC_DATA = '([0-9a-f]+)'/)[1];
 function req(agent, timeout) {
   const body = `<?xml version="1.0" encoding="UTF-8"?><SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:ns1="ALSongWebServer"><SOAP-ENV:Body><ns1:GetResembleLyricList2><ns1:encData>${ENC}</ns1:encData><ns1:pageNo>1</ns1:pageNo><ns1:title>최종화</ns1:title><ns1:artist>아이리 칸나</ns1:artist></ns1:GetResembleLyricList2></SOAP-ENV:Body></SOAP-ENV:Envelope>`;
   return new Promise((resolve) => {

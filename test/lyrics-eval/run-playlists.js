@@ -6,7 +6,7 @@ const path = require('path');
 const DIR = path.dirname(__filename);
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : def; };
 const label = process.argv[2] || 'run';
-const ls = require(arg('--module', '/root/2026/prac/youtube_music/lyrics-search.js'));
+const ls = require(arg('--module', '/root/2026/prac/youtube_music/src/lib/lyrics-search.js'));
 const corpus = JSON.parse(fs.readFileSync(path.join(DIR, 'playlists.json'), 'utf8'));
 const from = Number(arg('--from', 0));
 const to = Number(arg('--to', corpus.length));

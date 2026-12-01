@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { transformWatchHtml, transformPlayerJson, stripPlayerResponse, jsonEnd } = require('../ad-netprune');
+const { transformWatchHtml, transformPlayerJson, stripPlayerResponse, jsonEnd } = require('../src/lib/ad-netprune');
 
 const START_CONFIG = { adPlacementConfig: { kind: 'AD_PLACEMENT_KIND_START', adTimeOffset: { offsetStartMilliseconds: '0', offsetEndMilliseconds: '-1' }, hideCueRangeMarker: true } };
 const LOGGING = { serializedSlotAdServingDataEntry: 'ChMI' };
