@@ -131,6 +131,11 @@ contextBridge.exposeInMainWorld('account', {
 
 contextBridge.exposeInMainWorld('ytsearch', {
   videos: (query) => ipcRenderer.invoke('search:videos', query),
+  // 유튜브식 검색: opts {type:'all'|'videos'|'channels'|'playlists', continuation} → {items, continuation}
+  search: (query, opts) => ipcRenderer.invoke('catalog:search', query, opts),
+  // 채널: opts {tab:'videos'|'popular'|'releases'|'playlists'|'home', continuation} → {header, tab, tabs, items, continuation}
+  channel: (channelId, opts) => ipcRenderer.invoke('catalog:channel', channelId, opts),
+  playlistInfo: (listId) => ipcRenderer.invoke('catalog:playlist', listId),
 });
 
 contextBridge.exposeInMainWorld('recs', {

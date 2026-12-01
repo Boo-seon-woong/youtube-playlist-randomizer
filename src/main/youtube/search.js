@@ -3,6 +3,10 @@ const { ipcMain } = require('electron');
 const { recommendForPlaylist } = require('../../lib/playlist-recs');
 const { innertube } = require('./innertube');
 const { lockupToItem, fetchPlaylistFirst } = require('./playlist');
+const { createCatalog } = require('../../lib/youtube-catalog');
+
+// 유튜브식 검색·채널·재생목록 정보 (로그인 중이면 같은 인증 헤더로)
+const catalog = createCatalog({ innertube });
 
 // 유튜브 동영상 검색 (비로그인도 동작, params는 동영상 필터)
 function collectSearchVideos(node, out) {
@@ -81,6 +85,9 @@ async function fetchPlaylistRecs(p) {
 function registerIpc() {
   ipcMain.handle('search:videos', (_event, query) => searchVideos(query));
   ipcMain.handle('recs:fetch', (_event, p) => fetchPlaylistRecs(p));
+  ipcMain.handle('catalog:search', (_event, query, opts) => catalog.search(String(query || ''), opts || {}));
+  ipcMain.handle('catalog:channel', (_event, channelId, opts) => catalog.channel(String(channelId || ''), opts || {}));
+  ipcMain.handle('catalog:playlist', (_event, listId) => catalog.playlistInfo(String(listId || '')));
 }
 
 module.exports = { searchVideos, searchPlaylists, fetchPlaylistRecs, registerIpc };
