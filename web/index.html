@@ -2,28 +2,26 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <title>YouTube Music</title>
+  <title>YouTube Music Player</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&family=Noto+Serif+KR:wght@400;700&family=Nanum+Myeongjo:wght@400;700&family=Gowun+Batang:wght@400;700&family=Gowun+Dodum&family=IBM+Plex+Sans+KR:wght@400;700&display=swap" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="app.css" />
 </head>
-<body>
+<body class="route-home">
+  <!-- 상단 바: 뒤로/앞으로 · 유튜브 검색 · 계정 -->
   <header id="topbar">
-    <div id="brand">
-      <svg id="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="3.5" y="5" width="3.6" height="14" rx="1.8"/>
-        <rect x="10.2" y="7.5" width="3.6" height="9" rx="1.8"/>
-        <rect x="16.9" y="9.5" width="3.6" height="5" rx="1.8"/>
-      </svg>
-      <span>YouTube Music Player</span>
+    <div id="topbar-left">
+      <button id="nav-back" class="round-btn" title="뒤로 (Alt+←)" disabled><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <button id="nav-forward" class="round-btn" title="앞으로 (Alt+→)" disabled><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
     </div>
-    <form id="search-form" autocomplete="off">
+    <form id="search-form" autocomplete="off" role="search">
       <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-      <input id="search-input" type="text" placeholder="유튜브에서 곡·영상 검색" />
+      <input id="search-input" type="search" placeholder="노래, 아티스트, 재생목록 검색" />
     </form>
     <div id="topbar-right">
-      <span id="guest-badge">게스트 모드</span>
+      <span id="guest-badge" title="로그인하지 않아도 모든 기능을 쓸 수 있습니다. 재생목록 링크만 이 컴퓨터에 저장됩니다.">게스트 모드</span>
       <button id="login-btn" title="구글 계정으로 로그인하면 내 유튜브 재생목록을 불러옵니다">로그인</button>
       <button id="account-btn" hidden>
         <img id="account-avatar" alt="" hidden />
@@ -33,43 +31,247 @@
   </header>
 
   <div id="app">
+    <!-- 왼쪽: 내비게이션 + 보관함 트리 -->
     <aside id="sidebar">
+      <div id="brand">
+        <svg id="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3.5" y="5" width="3.6" height="14" rx="1.8"/>
+          <rect x="10.2" y="7.5" width="3.6" height="9" rx="1.8"/>
+          <rect x="16.9" y="9.5" width="3.6" height="5" rx="1.8"/>
+        </svg>
+        <span>Music Player</span>
+      </div>
+      <nav id="main-nav">
+        <button class="nav-item" data-route="home" title="홈"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>홈</span></button>
+        <button class="nav-item" data-route="search" title="검색"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span>검색</span></button>
+        <button class="nav-item" data-route="library" title="보관함"><svg viewBox="0 0 24 24"><path d="M4 4v16M9 4v16"/><path d="m14 4.5 5.5 15"/></svg><span>보관함</span></button>
+        <button class="nav-item" data-route="nowplaying" title="지금 재생 — 영상과 가사"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9 5 3-5 3z"/></svg><span>지금 재생</span></button>
+      </nav>
+
       <div id="sidebar-head">
-        <h1><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>내 플레이리스트</h1>
+        <h1>내 보관함</h1>
         <div id="sidebar-head-btns">
-          <button id="add-toggle-btn" class="head-btn" title="재생목록 추가 — 이름과 링크 입력란 펼치기/접기">
+          <button id="add-toggle-btn" class="head-btn" title="재생목록 추가 — 유튜브 재생목록 링크로">
             <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
           </button>
-          <button id="new-folder-btn" class="head-btn" title="새 폴더 만들기 — 목록에서 우클릭하면 원하는 위치에 만들 수 있습니다">
+          <button id="new-folder-btn" class="head-btn" title="새 폴더 — 목록에서 우클릭하면 원하는 위치에 만들 수 있습니다">
             <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6M9 14h6"/></svg>
           </button>
         </div>
       </div>
 
       <form id="add-form">
-        <input id="name-input" type="text" placeholder="플레이리스트 이름" autocomplete="off" />
+        <input id="name-input" type="text" placeholder="재생목록 이름" autocomplete="off" />
         <input id="url-input" type="text" placeholder="유튜브 재생목록 링크 붙여넣기" autocomplete="off" />
         <div class="form-buttons">
-          <button type="submit" id="save-btn">저장</button>
+          <button type="submit" id="save-btn">보관함에 저장</button>
           <button type="button" id="play-now-btn">바로 재생</button>
         </div>
         <p id="form-error" class="error" hidden></p>
       </form>
 
       <ul id="playlist-list"></ul>
+
+      <button id="settings-btn" class="nav-item" title="설정"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg><span>설정</span></button>
     </aside>
 
     <div class="resizer" id="resize-left" title="드래그하여 폭 조절"><button class="resizer-btn"></button></div>
 
+    <!-- 가운데: 화면 전환(페이지) + 영상 레이어 -->
     <main id="content">
+      <div id="view-host">
+        <section class="page" data-page="home" id="home-page"></section>
+
+        <section class="page" data-page="library" id="library-page" hidden>
+          <header class="page-head">
+            <div>
+              <nav id="library-crumbs" class="crumbs"></nav>
+              <h2 id="library-title" class="page-title">보관함</h2>
+              <p id="library-sub" class="page-sub"></p>
+            </div>
+            <div class="page-actions">
+              <button id="library-play" class="pill primary" hidden><svg viewBox="0 0 24 24"><path d="M6 3l14 9-14 9V3z"/></svg>재생</button>
+              <button id="library-shuffle" class="pill" hidden><svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>셔플</button>
+              <button id="library-add" class="pill"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>재생목록 추가</button>
+              <button id="library-new-folder" class="pill"><svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6M9 14h6"/></svg>새 폴더</button>
+            </div>
+          </header>
+          <div id="library-grid" class="card-grid"></div>
+          <p id="library-empty" class="empty-state" hidden></p>
+        </section>
+
+        <section class="page" data-page="playlist" id="browse-panel" hidden>
+          <header id="browse-head" class="hero">
+            <div id="browse-cover" class="hero-cover"><img id="browse-thumb" alt="" hidden /></div>
+            <div id="browse-meta">
+              <p class="browse-kicker" id="browse-kicker">재생목록</p>
+              <h2 id="browse-name"></h2>
+              <p id="browse-sub"></p>
+              <div id="browse-actions">
+                <button id="browse-play" class="pill primary"><svg viewBox="0 0 24 24"><path d="M6 3l14 9-14 9V3z"/></svg>재생</button>
+                <button id="browse-shuffle" class="pill"><svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>셔플 재생</button>
+                <button id="browse-save" class="pill" hidden title="이 재생목록을 내 보관함에 저장합니다 (링크만 저장)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>보관함에 저장</button>
+                <button id="browse-reset" class="pill" hidden title="이 앱에서 더하고 뺀 곡을 모두 지우고 원본 유튜브 재생목록 그대로로">편집 초기화</button>
+                <button id="browse-more" class="round-btn" title="더 보기"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
+              </div>
+            </div>
+          </header>
+          <ol id="browse-list" class="track-list"></ol>
+          <p id="browse-status" class="empty-state" hidden></p>
+        </section>
+
+        <section class="page" data-page="search" id="search-panel" hidden>
+          <header class="page-head">
+            <div>
+              <h2 id="search-title" class="page-title">검색</h2>
+              <div id="search-tabs" class="tabs" role="tablist">
+                <button class="tab" data-type="all" role="tab">전체</button>
+                <button class="tab" data-type="videos" role="tab">노래·동영상</button>
+                <button class="tab" data-type="playlists" role="tab">재생목록</button>
+                <button class="tab" data-type="channels" role="tab">채널</button>
+              </div>
+            </div>
+          </header>
+          <div id="search-results"></div>
+          <p id="search-status" class="empty-state" hidden></p>
+        </section>
+
+        <section class="page" data-page="channel" id="channel-page" hidden>
+          <div id="channel-banner"></div>
+          <header id="channel-head" class="hero">
+            <img id="channel-avatar" class="hero-avatar" alt="" />
+            <div>
+              <p class="browse-kicker">채널</p>
+              <h2 id="channel-name"></h2>
+              <p id="channel-sub"></p>
+            </div>
+          </header>
+          <div id="channel-tabs" class="tabs" role="tablist"></div>
+          <div id="channel-results"></div>
+          <p id="channel-status" class="empty-state" hidden></p>
+        </section>
+
+        <section class="page" data-page="settings" id="settings-page" hidden>
+          <header class="page-head"><div><h2 class="page-title">설정</h2><p id="app-version" class="page-sub"></p></div></header>
+          <div class="settings-card">
+            <h3>모양</h3>
+            <p class="settings-label">테마</p>
+            <div id="theme-presets"></div>
+            <p class="settings-label">사용자 지정 색</p>
+            <div id="settings-colors">
+              <label>포인트 색<input type="color" id="color-accent" /></label>
+              <label>배경 색<input type="color" id="color-base" /></label>
+              <label>패널 색<input type="color" id="color-panel" /></label>
+            </div>
+            <button id="settings-reset" class="pill">기본 테마로 되돌리기</button>
+          </div>
+
+          <div class="settings-card">
+            <h3>가사 보기 <small>지금 재생 화면의 영상 위 가사</small></h3>
+            <p class="settings-hint">글꼴은 아래 플로팅 가사 창의 글꼴을 함께 씁니다.</p>
+            <div id="lyrics-view-settings">
+              <label class="ls-range"><span>글씨 크기<output id="lv-scale-value"></output></span><input type="range" id="lv-scale" min="60" max="180" step="5" /></label>
+            </div>
+          </div>
+
+          <div class="settings-card" id="lyrics-settings">
+            <h3>가사 <small>외국어 가사 · 자동 싱크</small></h3>
+            <label class="ls-select"><span>외국어 가사 (한글 가사 없을 때)</span>
+              <select id="ls-foreign-mode">
+                <option value="pron">원어 + 한글 발음</option>
+                <option value="pron+web">원어 + 발음 + 웹 번역</option>
+                <option value="web">원어 + 웹 번역</option>
+                <option value="off">원어만</option>
+              </select>
+            </label>
+            <div class="ls-toggles">
+              <label title="싱크 없는 텍스트 가사를 재생되는 소리(음성 인식)에 맞춰 줄 시각을 정하고, 싱크 가사도 소리로 곡이 맞는지·시각이 밀렸는지 확인해 고칩니다. 로컬 재생목록 곡은 결과를 저장해 다음부터 바로 씁니다. CPU를 조금 쓰며(낮은 우선순위) 끄면 대략 싱크만 씁니다."><input type="checkbox" id="ls-autosync" /> 자동 싱크 (소리로 가사 맞추기)</label>
+              <label title="자동 싱크의 음성 인식을 외장 그래픽카드로 돌립니다 — 30초 구간을 1초 남짓에 끝냅니다(CPU는 7~9초). 게임 화면이 끊기면 끄세요(CPU로 돌아갑니다). 외장 그래픽카드가 없거나 실패하면 저절로 CPU를 씁니다."><input type="checkbox" id="ls-asrgpu" /> 자동 싱크에 그래픽카드 사용 (훨씬 빠름)</label>
+            </div>
+
+            <h3 class="sub-h">플로팅 가사 창</h3>
+            <p class="settings-hint">하단 바의 플로팅 가사 버튼(또는 Alt+3)으로 여는 창. 변경 즉시 반영됩니다.</p>
+            <div class="ls-grid">
+              <label class="ls-size">
+                <span>가로 길이<span class="ls-num"><input type="number" id="ls-width" min="120" max="3840" step="1" /><em>px</em></span></span>
+                <input type="range" id="ls-width-slider" min="120" max="3840" step="1" />
+              </label>
+              <label class="ls-size">
+                <span>세로 길이<span class="ls-num"><input type="number" id="ls-height" min="60" max="2160" step="1" /><em>px</em></span></span>
+                <input type="range" id="ls-height-slider" min="60" max="2160" step="1" />
+              </label>
+            </div>
+            <label class="ls-range"><span>가사 배경 불투명도<output id="ls-opacity-value"></output></span><input type="range" id="ls-opacity" min="0" max="100" step="1" /></label>
+            <label class="ls-range"><span>인터페이스 불투명도 (앨범·곡 정보·재생바·컨트롤)<output id="ls-ui-opacity-value"></output></span><input type="range" id="ls-ui-opacity" min="0" max="100" step="1" /></label>
+            <label class="ls-range"><span>글씨 크기<output id="ls-font-size-value"></output></span><input type="range" id="ls-font-size" min="10" max="48" step="1" /></label>
+            <label class="ls-select"><span>왼쪽 사각형</span>
+              <select id="ls-cover-mode">
+                <option value="none">표시 안 함</option>
+                <option value="video">영상 작게 표시 (음소거 미러 · 임베드가 막힌 곡은 썸네일)</option>
+              </select>
+            </label>
+            <label class="ls-select"><span>글꼴</span>
+              <select id="ls-font-family">
+                <option value="default">기본 (Pretendard / Segoe UI)</option>
+                <option value="noto-sans">Noto Sans KR</option>
+                <option value="ibm-plex">IBM Plex Sans KR</option>
+                <option value="gowun-dodum">고운돋움</option>
+                <option value="noto-serif">Noto Serif KR</option>
+                <option value="nanum-myeongjo">나눔명조</option>
+                <option value="gowun-batang">고운바탕</option>
+              </select>
+            </label>
+            <label class="ls-select"><span>영상 맞춤</span>
+              <select id="ls-video-fit">
+                <option value="cover">채우기 (좌우 잘림)</option>
+                <option value="contain">전체 보이기 (여백)</option>
+              </select>
+            </label>
+            <div class="ls-toggles">
+              <label><input type="checkbox" id="ls-progress" /> 재생바 표시</label>
+              <label><input type="checkbox" id="ls-playback" /> 재생 컨트롤 표시</label>
+              <label><input type="checkbox" id="ls-previous" /> 이전 곡 버튼</label>
+              <label><input type="checkbox" id="ls-pause" /> 일시정지/재생 버튼</label>
+              <label><input type="checkbox" id="ls-next" /> 다음 곡 버튼</label>
+              <label><input type="checkbox" id="ls-volume" /> 볼륨 버튼</label>
+              <label><input type="checkbox" id="ls-lyrics" /> 가사 표시</label>
+              <label><input type="checkbox" id="ls-track-info" /> 곡 정보 표시</label>
+              <label><input type="checkbox" id="ls-topmost" /> 항상 위에 표시</label>
+              <label title="게임처럼 마우스를 쓰는 프로그램 위에 띄울 때 — 가사 창을 눌러도 아래 프로그램이 클릭을 받습니다"><input type="checkbox" id="ls-lock" /> 클릭 비활성화 (아래 창으로 통과)</label>
+            </div>
+            <button id="lyrics-settings-reset" class="pill">가사 창 기본값으로 되돌리기</button>
+          </div>
+
+          <div class="settings-card">
+            <h3>재생</h3>
+            <div class="ls-toggles">
+              <label title="광고는 기본적으로 플레이어 응답에서 광고 데이터를 걷어내 없앱니다. 이 항목은 그 방식이 통하지 않을 때 쓰던 구식 방식(무음·16배속·강제 스킵)으로, 유튜브에 감지되면 재생 자체가 막힙니다."><input type="checkbox" id="ls-adblock" /> 광고 강제 스킵 (구식 · 감지되면 재생이 막힘)</label>
+            </div>
+          </div>
+
+          <div class="settings-card">
+            <h3>단축키</h3>
+            <p class="settings-hint" id="ls-shortcuts">단축키 — <b>Alt+`</b> 음소거, <b>Alt+1/Alt+2</b> 볼륨 감소/증가, <b>Alt+3</b> 가사 창 표시/숨기기, <b>Alt+4</b> 가사 창 클릭 활성화/비활성화, <b>Alt+5</b> 가사 창 다시 맨 위로, <b>Alt+Q/W/E</b> 이전 곡·재생/일시정지·다음 곡 (Alt+W를 누른 채 Q/E를 꾹 누르면 되감기/빨리 감기), <b>Alt+A/D</b> 가사 싱크 늦게/빠르게 (0.25초씩, 곡마다 저장), <b>Alt+S</b> 싱크 원래대로. 작업 중인 프로그램에서 창이 전환되지 않습니다(클릭 활성화만 예외 — 가사 창을 조작하려면 커서가 넘어와야 합니다).</p>
+            <p class="settings-hint">앱 안에서 — <b>f</b> 전체화면, <b>Esc</b> 닫기/전체화면 해제, <b>Alt+←/→</b> 뒤로/앞으로, <b>Ctrl+K</b> 검색.</p>
+          </div>
+        </section>
+
+        <section class="page" data-page="nowplaying" id="nowplaying-page" hidden></section>
+      </div>
+
+      <!-- 영상 레이어: DOM에서 옮기면 iframe이 다시 로드되므로 제자리에 두고 '지금 재생' 화면일 때만 보이게 한다 -->
       <div id="player-wrap">
         <div id="player"></div>
         <webview id="fallback-view" src="about:blank"></webview>
-        <div id="player-placeholder">재생목록 링크를 붙여넣거나 저장된 플레이리스트를 선택하세요</div>
+        <div id="player-placeholder">재생 중인 곡이 없습니다 — 보관함이나 검색에서 곡을 골라 보세요</div>
         <div id="player-guard"></div>
         <!-- 가사 정보(출처·시간 맞춤·번역·저장) — 커서가 왼쪽 위 근처에서 움직일 때만 잠깐 보인다 -->
         <div id="lyrics-kind" aria-hidden="true"></div>
         <button id="fs-exit-btn" title="전체화면 해제 (Esc)" aria-label="전체화면 해제">✕</button>
+        <div id="np-toolbar">
+          <button id="lyrics-search-btn" class="chip-btn" title="가사 검색 — 다른 출처의 가사를 골라 적용하거나 붙여넣기"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.5-4.5"/><path d="M8 10.5h5M10.5 8v5"/></svg><span>가사 검색</span></button>
+          <button id="lyrics-retry-btn" class="chip-btn" title="가사 다시 찾기"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg><span>다시 찾기</span></button>
+        </div>
         <div id="lyrics-overlay" hidden>
           <div id="lyrics-overlay-viewport"><ol id="lyrics-overlay-list"></ol></div>
           <p id="lyrics-overlay-msg" hidden></p>
@@ -90,61 +292,32 @@
             </div>
           </div>
         </div>
-        <div id="browse-panel" hidden>
-          <div id="browse-head">
-            <img id="browse-thumb" alt="" hidden />
-            <div id="browse-meta">
-              <p class="browse-kicker">재생목록</p>
-              <h2 id="browse-name"></h2>
-              <p id="browse-sub"></p>
-              <div id="browse-actions">
-                <button id="browse-play"><svg viewBox="0 0 24 24"><path d="M6 3l14 9-14 9V3z"/></svg>재생</button>
-                <button id="browse-shuffle"><svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>셔플 재생</button>
-                <button id="browse-reset" hidden title="이 앱에서 더하고 뺀 곡을 모두 지우고 원본 유튜브 재생목록 그대로로">편집 초기화</button>
-              </div>
-            </div>
-            <button id="browse-close" title="닫기 (Esc)"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
-          </div>
-          <ol id="browse-list"></ol>
-          <p id="browse-status" hidden></p>
-        </div>
-        <div id="search-panel" hidden>
-          <div id="search-head">
-            <h2>검색 결과</h2>
-            <button id="search-close" title="닫기 (Esc)"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
-          </div>
-          <ol id="search-list"></ol>
-          <p id="search-status" hidden></p>
-        </div>
       </div>
     </main>
 
     <div class="resizer" id="resize-right" title="드래그하여 폭 조절"><button class="resizer-btn"></button></div>
 
+    <!-- 오른쪽: 대기열 / 추천 -->
     <aside id="queue-panel">
-      <h2>재생 대기열 <span id="queue-count"></span></h2>
+      <div id="queue-tabs" class="tabs" role="tablist">
+        <button id="queue-tab" class="tab active" role="tab">재생 대기열 <span id="queue-count"></span></button>
+        <button id="recs-btn" class="tab" role="tab" title="재생 중인 재생목록과 어울리는 곡">추천</button>
+        <button id="recs-refresh" class="round-btn sm" hidden title="다른 추천 보기 (다른 가수 조합으로 다시 찾기)">
+          <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
+        </button>
+      </div>
       <ol id="queue-list"></ol>
+      <div id="recs-panel" hidden>
+        <p id="recs-seed"></p>
+        <ol id="recs-list"></ol>
+        <p id="recs-status" class="empty-state" hidden></p>
+      </div>
     </aside>
   </div>
 
-  <div id="recs-panel" hidden>
-    <div id="recs-head">
-      <h2>추천 곡 <span id="recs-seed"></span></h2>
-      <div id="recs-head-buttons">
-        <button id="recs-refresh" title="다른 추천 보기 (다른 가수 조합으로 다시 찾기)">
-          <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
-        </button>
-        <button id="recs-close" title="닫기">
-          <svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg>
-        </button>
-      </div>
-    </div>
-    <ol id="recs-list"></ol>
-    <p id="recs-status" hidden></p>
-  </div>
-
+  <!-- 하단 재생 바 -->
   <footer id="controls">
-    <div id="np">
+    <div id="np" title="지금 재생 화면 열기">
       <img id="np-thumb" alt="" hidden />
       <div id="np-meta">
         <div id="np-title"></div>
@@ -153,7 +326,7 @@
     </div>
     <div id="controls-center">
       <div id="transport">
-        <button id="shuffle-btn" class="ctl-btn" title="현재 재생목록 셔플">
+        <button id="shuffle-btn" class="ctl-btn" title="대기열 다시 섞기">
           <svg viewBox="0 0 24 24"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
         </button>
         <button id="prev-btn" class="ctl-btn" title="이전 곡">
@@ -174,20 +347,14 @@
       </div>
     </div>
     <div id="controls-right">
-      <button id="recs-btn" class="ctl-btn" title="추천 곡 — 재생 중인 재생목록과 어울리는 곡을 하단에 표시">
-        <svg viewBox="0 0 24 24"><path d="M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8z"/><path d="M19 3v4M17 5h4"/></svg>
+      <button id="lyrics-view-btn" class="ctl-btn" title="가사 보기 — 지금 재생 화면에서 영상 위에 전체 가사 (현재 줄 자동 이동)">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 9h5M10 12.5h7M13 16h4"/></svg>
       </button>
-      <button id="lyrics-search-btn" class="ctl-btn" title="가사 검색 — 다른 ALSong/LRCLIB 결과를 골라 적용">
-        <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.5-4.5"/><path d="M8 10.5h5M10.5 8v5"/></svg>
-      </button>
-      <button id="lyrics-retry-btn" class="ctl-btn" title="가사 다시 찾기">
-        <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg>
-      </button>
-      <button id="lyrics-btn" class="ctl-btn" title="가사 플로팅 창 표시/숨기기">
+      <button id="lyrics-btn" class="ctl-btn" title="플로팅 가사 창 표시/숨기기 (Alt+3)">
         <svg viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v14.5a2.5 2.5 0 0 0-2.5-2.5h-13A2.5 2.5 0 0 0 2 17.5v-12A2.5 2.5 0 0 1 4.5 3H6"/><path d="M6 7h10M6 10.5h8"/><path d="M4.5 15H18a2 2 0 0 1 2 2v4H6a2 2 0 0 1-2-2v-2.5A1.5 1.5 0 0 1 5.5 15Z"/></svg>
       </button>
-      <button id="lyrics-view-btn" class="ctl-btn" title="가사 보기 — 영상 위에 전체 가사를 표시 (현재 줄 자동 이동)">
-        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M12 9h5M10 12.5h7M13 16h4"/></svg>
+      <button id="queue-btn" class="ctl-btn" title="재생 대기열 패널 열기/닫기">
+        <svg viewBox="0 0 24 24"><path d="M3 6h13M3 12h13M3 18h9"/><path d="M17 15v6l4-3z"/></svg>
       </button>
       <div id="vol-group">
         <button id="sound-btn" class="ctl-btn" title="사운드 세팅 — 마스터 볼륨 상세설정">
@@ -195,110 +362,14 @@
         </button>
         <input id="vol-slider" type="range" min="0" max="100" step="1" title="마스터 볼륨" />
       </div>
-      <button id="settings-btn" class="ctl-btn" title="디자인 설정">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-      </button>
-      <button id="minimize-btn" class="ctl-btn" title="영상 최소화 — 화면 구성에서 숨기고 목록을 넓게 (재생은 계속)">
-        <svg viewBox="0 0 24 24"><path d="M12 4v16"/><path d="M4 8l4 4-4 4"/><path d="M20 8l-4 4 4 4"/></svg>
+      <button id="video-btn" class="ctl-btn" title="지금 재생 — 영상 보기">
+        <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m10 9 5 3-5 3z"/></svg>
       </button>
       <button id="fs-btn" class="ctl-btn" title="전체화면 (f, Esc 또는 우상단 버튼으로 해제)">
         <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
       </button>
     </div>
   </footer>
-
-  <div id="settings-backdrop" hidden>
-    <div id="settings-panel">
-      <div id="settings-head">
-        <h2>디자인 설정</h2>
-        <button id="settings-close" title="닫기"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
-      </div>
-      <p class="settings-label">테마</p>
-      <div id="theme-presets"></div>
-      <p class="settings-label">사용자 지정 색</p>
-      <div id="settings-colors">
-        <label>포인트 색<input type="color" id="color-accent" /></label>
-        <label>배경 색<input type="color" id="color-base" /></label>
-        <label>패널 색<input type="color" id="color-panel" /></label>
-      </div>
-      <button id="settings-reset">기본 테마로 되돌리기</button>
-      <p class="settings-hint" id="app-version"></p>
-
-      <hr class="settings-divider" />
-      <p class="settings-label">가사 보기 (영상 위 가사)</p>
-      <p class="settings-hint">글꼴은 아래 플로팅 가사 창의 글꼴을 함께 씁니다.</p>
-      <div id="lyrics-view-settings">
-        <label class="ls-range"><span>글씨 크기<output id="lv-scale-value"></output></span><input type="range" id="lv-scale" min="60" max="180" step="5" /></label>
-      </div>
-
-      <hr class="settings-divider" />
-      <p class="settings-label">플로팅 가사 창</p>
-      <p class="settings-hint">하단 재생 바의 가사 버튼으로 여는 플로팅 창의 크기·투명도·표시 항목. 변경 즉시 반영됩니다.</p>
-      <div id="lyrics-settings">
-        <div class="ls-grid">
-          <label class="ls-size">
-            <span>가로 길이<span class="ls-num"><input type="number" id="ls-width" min="120" max="3840" step="1" /><em>px</em></span></span>
-            <input type="range" id="ls-width-slider" min="120" max="3840" step="1" />
-          </label>
-          <label class="ls-size">
-            <span>세로 길이<span class="ls-num"><input type="number" id="ls-height" min="60" max="2160" step="1" /><em>px</em></span></span>
-            <input type="range" id="ls-height-slider" min="60" max="2160" step="1" />
-          </label>
-        </div>
-        <label class="ls-range"><span>가사 배경 불투명도<output id="ls-opacity-value"></output></span><input type="range" id="ls-opacity" min="0" max="100" step="1" /></label>
-        <label class="ls-range"><span>인터페이스 불투명도 (앨범·곡 정보·재생바·컨트롤)<output id="ls-ui-opacity-value"></output></span><input type="range" id="ls-ui-opacity" min="0" max="100" step="1" /></label>
-        <label class="ls-range"><span>글씨 크기<output id="ls-font-size-value"></output></span><input type="range" id="ls-font-size" min="10" max="48" step="1" /></label>
-        <label class="ls-select"><span>왼쪽 사각형</span>
-          <select id="ls-cover-mode">
-            <option value="none">표시 안 함</option>
-            <option value="video">영상 작게 표시 (음소거 미러 · 임베드가 막힌 곡은 썸네일)</option>
-          </select>
-        </label>
-        <label class="ls-select"><span>글꼴</span>
-          <select id="ls-font-family">
-            <option value="default">기본 (Pretendard / Segoe UI)</option>
-            <option value="noto-sans">Noto Sans KR</option>
-            <option value="ibm-plex">IBM Plex Sans KR</option>
-            <option value="gowun-dodum">고운돋움</option>
-            <option value="noto-serif">Noto Serif KR</option>
-            <option value="nanum-myeongjo">나눔명조</option>
-            <option value="gowun-batang">고운바탕</option>
-          </select>
-        </label>
-        <label class="ls-select"><span>외국어 가사 (한글 가사 없을 때)</span>
-          <select id="ls-foreign-mode">
-            <option value="pron">원어 + 한글 발음</option>
-            <option value="pron+web">원어 + 발음 + 웹 번역</option>
-            <option value="web">원어 + 웹 번역</option>
-            <option value="off">원어만</option>
-          </select>
-        </label>
-        <label class="ls-select"><span>영상 맞춤</span>
-          <select id="ls-video-fit">
-            <option value="cover">채우기 (좌우 잘림)</option>
-            <option value="contain">전체 보이기 (여백)</option>
-          </select>
-        </label>
-        <div class="ls-toggles">
-          <label><input type="checkbox" id="ls-progress" /> 재생바 표시</label>
-          <label><input type="checkbox" id="ls-playback" /> 재생 컨트롤 표시</label>
-          <label><input type="checkbox" id="ls-previous" /> 이전 곡 버튼</label>
-          <label><input type="checkbox" id="ls-pause" /> 일시정지/재생 버튼</label>
-          <label><input type="checkbox" id="ls-next" /> 다음 곡 버튼</label>
-          <label><input type="checkbox" id="ls-volume" /> 볼륨 버튼</label>
-          <label><input type="checkbox" id="ls-lyrics" /> 가사 표시</label>
-          <label><input type="checkbox" id="ls-track-info" /> 곡 정보 표시</label>
-          <label title="싱크 없는 텍스트 가사를 재생되는 소리(음성 인식)에 맞춰 줄 시각을 정하고, 싱크 가사도 소리로 곡이 맞는지·시각이 밀렸는지 확인해 고칩니다. 로컬 재생목록 곡은 결과를 저장해 다음부터 바로 씁니다. CPU를 조금 쓰며(낮은 우선순위) 끄면 대략 싱크만 씁니다."><input type="checkbox" id="ls-autosync" /> 자동 싱크 (소리로 가사 맞추기)</label>
-          <label title="자동 싱크의 음성 인식을 외장 그래픽카드로 돌립니다 — 30초 구간을 1초 남짓에 끝냅니다(CPU는 7~9초). 게임 화면이 끊기면 끄세요(CPU로 돌아갑니다). 외장 그래픽카드가 없거나 실패하면 저절로 CPU를 씁니다."><input type="checkbox" id="ls-asrgpu" /> 자동 싱크에 그래픽카드 사용 (훨씬 빠름)</label>
-          <label><input type="checkbox" id="ls-topmost" /> 항상 위에 표시</label>
-          <label title="게임처럼 마우스를 쓰는 프로그램 위에 띄울 때 — 가사 창을 눌러도 아래 프로그램이 클릭을 받습니다"><input type="checkbox" id="ls-lock" /> 클릭 비활성화 (아래 창으로 통과)</label>
-          <label title="광고는 기본적으로 플레이어 응답에서 광고 데이터를 걷어내 없앱니다. 이 항목은 그 방식이 통하지 않을 때 쓰던 구식 방식(무음·16배속·강제 스킵)으로, 유튜브에 감지되면 재생 자체가 막힙니다."><input type="checkbox" id="ls-adblock" /> 광고 강제 스킵 (구식 · 감지되면 재생이 막힘)</label>
-        </div>
-        <p class="settings-hint" id="ls-shortcuts">단축키 — <b>Alt+`</b> 음소거, <b>Alt+1/Alt+2</b> 볼륨 감소/증가, <b>Alt+3</b> 가사 창 표시/숨기기, <b>Alt+4</b> 가사 창 클릭 활성화/비활성화, <b>Alt+5</b> 가사 창 다시 맨 위로, <b>Alt+Q/W/E</b> 이전 곡·재생/일시정지·다음 곡 (Alt+W를 누른 채 Q/E를 꾹 누르면 되감기/빨리 감기), <b>Alt+A/D</b> 가사 싱크 늦게/빠르게 (0.25초씩, 곡마다 저장), <b>Alt+S</b> 싱크 원래대로. 작업 중인 프로그램에서 창이 전환되지 않습니다(클릭 활성화만 예외 — 가사 창을 조작하려면 커서가 넘어와야 합니다).</p>
-        <button id="lyrics-settings-reset">가사 창 기본값으로 되돌리기</button>
-      </div>
-    </div>
-  </div>
 
   <div id="sound-backdrop" hidden>
     <div id="sound-panel">
@@ -321,7 +392,7 @@
     </div>
   </div>
 
-  <!-- 재생목록 세부 정보(사이드바 우클릭): 내 편집 조회·되돌리기 + 가사 저장 용량·지우기 -->
+  <!-- 재생목록 세부 정보: 내 편집 조회·되돌리기 + 가사 저장 용량·지우기 -->
   <div id="pl-detail-backdrop" hidden>
     <div id="pl-detail-modal">
       <div id="pl-detail-head">

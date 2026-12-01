@@ -102,6 +102,22 @@ export function makeDropTarget(li, target, intoOnly) {
   });
 }
 
+// 보관함 화면의 '보관함' 경로 버튼: 최상위(폴더 밖) 맨 아래로 옮긴다
+export function makeRootDropTarget(el) {
+  el.addEventListener('dragover', (e) => {
+    if (!dragItem) return;
+    e.preventDefault();
+    el.classList.add('drag-over');
+  });
+  el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+  el.addEventListener('drop', (e) => {
+    if (!dragItem) return;
+    e.preventDefault();
+    el.classList.remove('drag-over');
+    performDrop(dragItem, null);
+  });
+}
+
 export function initSidebarDnd() {
   // 목록의 빈 공간에 놓으면 루트(폴더 밖) 맨 아래로 이동
   listEl.addEventListener('dragover', (e) => {

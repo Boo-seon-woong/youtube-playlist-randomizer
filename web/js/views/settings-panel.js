@@ -1,12 +1,12 @@
-// ── 디자인 설정 패널: 테마 프리셋·색상, 가사 보기 크기, 플로팅 가사 창 설정(아래로 스크롤), 광고 강제 스킵 토글 ──
+// ── 설정 화면(사이드바 맨 아래 '설정'): 테마 프리셋·색상, 가사 보기 크기, 플로팅 가사 창 설정(아래로 스크롤), 광고 강제 스킵 토글 ──
 import { on } from '../core/events.js';
 import { THEME_PRESETS, DEFAULT_THEME, theme, applyTheme } from '../core/theme.js';
 import { saveSettings } from '../core/settings.js';
 import { lyricsView, applyLyricsView, lyricsViewOn, fitLyricLines } from '../core/lyrics-view.js';
 import { lyricsSettings, updateLyricsSettings, saveLyricsSettings, resetLyricsSettings } from '../core/lyrics-settings.js';
 import { adEvasionEnabled, setAdEvasion } from '../core/fallback.js';
+import { registerPage, navigate } from './router.js';
 
-export const settingsBackdrop = document.getElementById('settings-backdrop');
 const colorInputs = {
   accent: document.getElementById('color-accent'),
   base: document.getElementById('color-base'),
@@ -28,12 +28,7 @@ function paintLyricsView() {
 }
 
 function openSettings() {
-  syncSettingsUI();
-  settingsBackdrop.hidden = false;
-}
-
-export function closeSettings() {
-  settingsBackdrop.hidden = true;
+  navigate('settings');
 }
 
 // ── 플로팅 가사 창 설정: 디자인 설정 패널을 아래로 스크롤하면 나오는 섹션 ──
@@ -128,14 +123,11 @@ export function initSettingsPanel() {
     document.getElementById('app-version').textContent = `버전 ${v}`; // 어떤 빌드가 실행 중인지 확인용
   }).catch(() => {});
 
+  registerPage('settings', syncSettingsUI);
   document.getElementById('settings-btn').addEventListener('click', openSettings);
-  document.getElementById('settings-close').addEventListener('click', closeSettings);
   document.getElementById('settings-reset').addEventListener('click', () => {
     applyTheme(DEFAULT_THEME);
     saveSettings();
-  });
-  settingsBackdrop.addEventListener('click', (e) => {
-    if (e.target === settingsBackdrop) closeSettings();
   });
 
   for (const [key, input] of Object.entries(lsNumberInputs)) {
@@ -174,11 +166,11 @@ export function initSettingsPanel() {
     });
     el.append('. 게임이나 작업 중인 프로그램에서 창이 전환되지 않고 가사 창만 바뀝니다.');
   }).catch(() => {});
-  // 플로팅 창의 톱니 버튼 → 디자인 설정을 열고 가사 창 섹션까지 스크롤
+  // 플로팅 창의 톱니 버튼 → 설정 화면을 열고 가사 창 섹션까지 스크롤
   window.lyrics.onOpenSettings(() => {
     openSettings();
-    const panel = document.getElementById('settings-panel');
-    requestAnimationFrame(() => panel.scrollTo({ top: panel.scrollHeight, behavior: 'smooth' }));
+    const section = document.getElementById('lyrics-settings');
+    if (section) requestAnimationFrame(() => section.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   });
 
   adBlockToggle.addEventListener('change', () => setAdEvasion(adBlockToggle.checked));

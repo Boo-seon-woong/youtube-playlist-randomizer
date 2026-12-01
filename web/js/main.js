@@ -4,7 +4,8 @@
 //   core/  재생·데이터·상태 — 임베드 플레이어, 자체 대기열, 직접 재생(웹뷰)·오디오 게이트, 볼륨, 몰입 모드,
 //          저장 재생목록 모델·내 편집, 계정, 테마·배치·설정 저장, 가사 보기 오버레이. 화면 모듈을 import하지 않고
 //          core/events.js로 알린다(동기 호출이라 예전 직접 호출과 순서가 같다).
-//   views/ 화면 — 사이드바(+드래그 앤 드롭), 곡 구성, 검색, 추천, 대기열, 세부 정보, 설정·사운드 창, 하단 바, 상단 바, 키보드.
+//   views/ 화면 — router.js가 가운데 화면(홈·검색·보관함·재생목록·채널·설정·지금 재생)을 앞/뒤 기록과 함께 바꾼다.
+//          사이드바(+드래그 앤 드롭), 대기열·추천 탭, 세부 정보·사운드 창, 하단 바, 상단 바, 키보드.
 //   ui/    공용 — 아이콘, 토스트, 우클릭 메뉴, 작은 DOM 도우미.
 //
 // 모든 모듈은 최상위에서 DOM 요소 조회와 선언만 하고, 리스너 등록·타이머·IPC 구독은 각자의 init()에서 한다 —
@@ -37,8 +38,17 @@ import { initRecs } from './views/recs.js';
 import { initQueuePanel } from './views/queue-panel.js';
 import { initBottomBar } from './views/bottom-bar.js';
 import { initLyricsSearch } from './views/lyrics-search.js';
+import { initRouter, navigate } from './views/router.js';
+import { initLibrary } from './views/library.js';
+import { initHome } from './views/home.js';
+import { initChannel } from './views/channel.js';
+import { initRecent, restoreRecent } from './core/recent.js';
 
 // 화면 구독(events.on)을 먼저 — 코어가 알리기 전에 받을 준비가 돼 있어야 한다
+initRouter();
+initHome();
+initLibrary();
+initChannel();
 initQueuePanel();
 initBottomBar();
 initSidebar();
@@ -62,6 +72,7 @@ initFallback();
 initLyricsSettings();
 initLyricsView();
 initRemoteControl();
+initRecent();
 
 (async () => {
   const saved = await window.uiSettings.load();
@@ -76,8 +87,10 @@ initRemoteControl();
   if (saved && saved.layout) restoreLayout(saved.layout);
   applyLayout(); // 저장값이 없어도 핸들 버튼 아이콘은 그려야 한다
   applyLyricsView(saved && saved.lyricsView);
+  restoreRecent(saved && saved.recent);
   setPlaylists(normalizeItems(await window.store.load()));
   renderList();
+  navigate('home'); // 보관함을 읽은 뒤 첫 화면
   fetchMissingMeta();
   initAccount(); // 저장된 세션 쿠키가 있으면 자동으로 계정 섹션 표시
 })();

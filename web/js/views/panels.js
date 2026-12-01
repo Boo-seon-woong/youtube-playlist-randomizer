@@ -2,12 +2,12 @@
 // 상태는 settings.json의 layout에 저장(core/layout.js). 드래그 중에는 body.resizing으로 플레이어(iframe/webview)의
 // 포인터 이벤트를 막아 마우스가 영상 위를 지나도 드래그가 끊기지 않게 한다 (+ pointer capture).
 import { playlists } from '../core/playlists.js';
-import { layout, autoRail, autoRailOff, RAIL_WIDTH, RAIL_ENTER, clampPanelWidth, centerCollapsed, applyLayout, syncAddForm, setCenterMin } from '../core/layout.js';
+import { layout, autoRail, autoRailOff, RAIL_WIDTH, RAIL_ENTER, clampPanelWidth, applyLayout, syncAddForm } from '../core/layout.js';
+import { toggleNowPlaying } from './router.js';
 import { saveSettings } from '../core/settings.js';
 
 const sidebarEl = document.getElementById('sidebar');
 const queuePanelEl = document.getElementById('queue-panel');
-const minimizeBtn = document.getElementById('minimize-btn');
 
 // direction: 핸들을 오른쪽으로 끌 때 패널 폭이 커지면 1(왼쪽 패널), 작아지면 -1(오른쪽 패널)
 function setupResizer(handleId, key, panelEl, collapsedKey, widthKey, railKey, direction) {
@@ -24,7 +24,6 @@ function setupResizer(handleId, key, panelEl, collapsedKey, widthKey, railKey, d
   let startWidth = 0;
   handle.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || btn.contains(e.target) || layout[collapsedKey]) return;
-    if (centerCollapsed() && key === 'queue') return; // 중앙 최소화 중엔 대기열이 남은 폭을 다 차지
     if (autoRail[key]) { autoRail[key] = false; autoRailOff[key] = window.innerWidth; } // 직접 조절이 우선
     dragging = true;
     startX = e.clientX;
@@ -74,5 +73,12 @@ export function initPanels() {
   setupResizer('resize-left', 'sidebar', sidebarEl, 'sidebarCollapsed', 'sidebarWidth', 'sidebarRail', 1);
   setupResizer('resize-right', 'queue', queuePanelEl, 'queueCollapsed', 'queueWidth', 'queueRail', -1);
 
-  minimizeBtn.addEventListener('click', () => setCenterMin(!layout.centerMin));
+  // 하단 바: 대기열 패널 열기/닫기, 지금 재생(영상) 화면
+  document.getElementById('queue-btn').addEventListener('click', () => {
+    layout.queueCollapsed = !layout.queueCollapsed;
+    applyLayout();
+    saveSettings();
+  });
+  document.getElementById('video-btn').addEventListener('click', toggleNowPlaying);
+  document.getElementById('np').addEventListener('click', toggleNowPlaying);
 }

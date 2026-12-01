@@ -5,12 +5,13 @@ import { extractListId } from '../core/util.js';
 import { playlists, findLocation, removeItem, persistAndRender, fetchMissingMeta, editsSummary } from '../core/playlists.js';
 import { activeListId, activeSources, activeFolder, playPlaylist, playFolder } from '../core/sources.js';
 import { accountState, accountPlaylists, accountLoading, refreshAccountPlaylists, doLogout } from '../core/account.js';
-import { syncAddForm } from '../core/layout.js';
-import { PENCIL_SVG, TRASH_SVG, FOLDER_SVG, FOLDER_OPEN_SVG, SHUFFLE_SVG, PLAY_SVG, PLUS_SVG, PERSON_SVG, REFRESH_SVG, LOGOUT_SVG, LIST_PLUS_SVG, INFO_SVG, LIST_SVG } from '../ui/icons.js';
+import { syncAddForm, layout, applyLayout } from '../core/layout.js';
+import { saveSettings } from '../core/settings.js';
+import { PENCIL_SVG, TRASH_SVG, FOLDER_SVG, FOLDER_OPEN_SVG, SHUFFLE_SVG, PLAY_SVG, PLUS_SVG, PERSON_SVG, REFRESH_SVG, LOGOUT_SVG, LIST_PLUS_SVG, INFO_SVG, LIST_SVG, PALETTE_SVG, OPEN_SVG } from '../ui/icons.js';
 import { iconButton } from '../ui/dom.js';
 import { openCtxMenu } from '../ui/ctx-menu.js';
 import { makeDraggable, makeDropTarget } from './sidebar-dnd.js';
-import { openBrowse } from './browse.js';
+import { openPlaylistPage, openFolderPage, buildCover, folderColorEntries, countPlaylists } from './library-items.js';
 import { openPlaylistDetail } from './playlist-detail.js';
 
 const nameInput = document.getElementById('name-input');
@@ -22,10 +23,83 @@ let accountOpen = false; // 앱을 켜거나 로그인한 직후에는 계정 �
 
 export function setEditingItem(item) { editingItem = item; }
 
+// 다른 화면(재생목록 화면의 ⋯ 메뉴, 보관함 그리드)에서 이름·링크 수정을 부르면 사이드바를 펼쳐 그 자리에서 고친다
+// 사이드바를 펼치고, item이 들어 있는 폴더들을 모두 열어 그 행이 트리에 보이게 한다
+function revealInSidebar(item) {
+  if (layout.sidebarCollapsed || layout.sidebarRail) {
+    layout.sidebarCollapsed = false;
+    layout.sidebarRail = false;
+    applyLayout();
+    saveSettings();
+  }
+  let loc = findLocation(item);
+  while (loc && loc.folder) {
+    loc.folder.open = true;
+    loc = findLocation(loc.folder);
+  }
+}
+
+export function editPlaylistInSidebar(item) {
+  revealInSidebar(item);
+  editingItem = item;
+  renderList();
+  const row = listEl.querySelector('.pl-edit-form');
+  if (row) row.scrollIntoView({ block: 'nearest' });
+}
+
+// 폴더 색 고르기 — 같은 자리에 두 번째 메뉴로
+function openColorMenu(folder, x, y) {
+  setTimeout(() => openCtxMenu(x, y, folderColorEntries(folder)), 0);
+}
+
+// 다른 화면(보관함 그리드)도 같은 폴더/재생목록 메뉴를 쓴다
+export function folderMenuEntries(folder, x, y) {
+  return [
+    { svg: OPEN_SVG, label: '열기', action: () => openFolderPage(folder) },
+    { svg: PLAY_SVG, label: '폴더 전체 재생', action: () => playFolder(folder, false) },
+    { svg: SHUFFLE_SVG, label: '폴더 전체 셔플 재생', action: () => playFolder(folder, true) },
+    '-',
+    { svg: LIST_PLUS_SVG, label: '이 폴더 안에 새 재생목록', action: () => { folder.open = true; createPlaylistAt(folder.items); } },
+    { svg: PLUS_SVG, label: '이 폴더 안에 새 폴더', action: () => { folder.open = true; createFolder(folder.items); } },
+    '-',
+    { svg: PALETTE_SVG, label: '폴더 색…', action: () => openColorMenu(folder, x, y) },
+    { svg: PENCIL_SVG, label: '폴더 이름 수정', action: () => editPlaylistInSidebar(folder) },
+    { svg: TRASH_SVG, label: '폴더 삭제 (항목은 밖으로 이동)', action: () => removeFolder(folder) },
+  ];
+}
+
+export function playlistMenuEntries(pl) {
+  const entries = [
+    { svg: LIST_SVG, label: '열기', action: () => openPlaylistPage(pl) },
+    { svg: PLAY_SVG, label: '재생', action: () => playPlaylist(pl.listId, false) },
+    { svg: SHUFFLE_SVG, label: '셔플 재생', action: () => playPlaylist(pl.listId, true) },
+  ];
+  if (!pl.account) {
+    entries.push(
+      '-',
+      { svg: LIST_PLUS_SVG, label: '바로 아래에 새 재생목록', action: () => { const loc = findLocation(pl); createPlaylistAt(loc.arr, loc.index + 1); } },
+      { svg: FOLDER_SVG, label: '같은 위치에 새 폴더', action: () => { const loc = findLocation(pl); createFolder(loc.arr, loc.index + 1); } },
+      '-',
+      { svg: INFO_SVG, label: '세부 정보 (내 편집 · 가사 용량)', action: () => openPlaylistDetail(pl) },
+      { svg: PENCIL_SVG, label: '이름/링크 수정', action: () => editPlaylistInSidebar(pl) },
+      { svg: TRASH_SVG, label: '삭제', action: () => { removeItem(pl); persistAndRender(); } }
+    );
+  }
+  return entries;
+}
+
+function removeFolder(folder) {
+  const loc = findLocation(folder);
+  if (!loc) return;
+  loc.arr.splice(loc.index, 1, ...folder.items); // 폴더 자리를 안의 항목들로 대체
+  persistAndRender();
+}
+
 // 새 폴더를 arr의 index 자리(생략 시 맨 뒤)에 만들고 바로 이름 입력으로 들어간다
-function createFolder(arr, index) {
+export function createFolder(arr, index) {
   const folder = { type: 'folder', name: '새 폴더', open: true, items: [] };
   arr.splice(index == null ? arr.length : index, 0, folder);
+  revealInSidebar(folder);
   editingItem = folder;
   persistAndRender();
 }
@@ -33,13 +107,16 @@ function createFolder(arr, index) {
 // 새 재생목록을 arr의 index 자리(생략 시 맨 뒤)에 — 우클릭한 위치에 바로 이름·링크 입력란을 연다(예전엔 늘 맨 위 목록 끝에 생겼다).
 // 링크를 넣고 저장하기 전까지는 자리만 있고, 취소하면 자리째 지운다.
 let newPlaylistItem = null;
-function createPlaylistAt(arr, index) {
+export function createPlaylistAt(arr, index) {
   if (newPlaylistItem) removeItem(newPlaylistItem); // 입력 중이던 다른 새 자리는 버린다
   const pl = { type: 'playlist', name: '', url: '', listId: '' };
   arr.splice(index == null ? arr.length : index, 0, pl);
   newPlaylistItem = pl;
+  revealInSidebar(pl);
   editingItem = pl;
   renderList();
+  const row = listEl.querySelector('.pl-edit-form');
+  if (row) row.scrollIntoView({ block: 'nearest' });
 }
 
 function buildAccountHeaderRow() {
@@ -166,16 +243,7 @@ function buildPlaylistRow(pl, depth) {
   }
 
   // 첫 곡 썸네일 (fetchMissingMeta가 채우기 전에는 빈 타일)
-  let thumb;
-  if (pl.thumb) {
-    thumb = document.createElement('img');
-    thumb.src = `https://i.ytimg.com/vi/${pl.thumb}/mqdefault.jpg`;
-    thumb.loading = 'lazy';
-    thumb.draggable = false; // 이미지 자체 드래그가 행 드래그를 가로채지 않도록
-  } else {
-    thumb = document.createElement('div');
-  }
-  thumb.className = 'pl-thumb';
+  const thumb = buildCover(pl, 'pl-thumb');
 
   const meta = document.createElement('div');
   meta.className = 'pl-meta';
@@ -204,41 +272,12 @@ function buildPlaylistRow(pl, depth) {
     });
     li.append(editBtn, deleteBtn);
   }
-  li.title = `${pl.name} — 클릭하여 곡 구성 보기 · 우클릭으로 더 보기`; // 레일에서는 이름이 안 보인다
-  li.onclick = () => openBrowse(pl); // 바로 재생하지 않고 중앙에 곡 구성만 표시 — 재생은 그 화면의 버튼으로
+  li.title = `${pl.name} — 클릭하여 열기 · 우클릭으로 더 보기`; // 레일에서는 이름이 안 보인다
+  li.onclick = () => openPlaylistPage(pl); // 바로 재생하지 않고 재생목록 화면을 연다 — 재생은 그 화면이나 행의 버튼으로
   li.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    const entries = [
-      { svg: LIST_SVG, label: '곡 구성 보기', action: () => openBrowse(pl) },
-      { svg: PLAY_SVG, label: '재생', action: () => playPlaylist(pl.listId, false) },
-      { svg: SHUFFLE_SVG, label: '셔플 재생', action: () => playPlaylist(pl.listId, true) },
-    ];
-    if (!pl.account) {
-      entries.push(
-        '-',
-        {
-          svg: LIST_PLUS_SVG,
-          label: '바로 아래에 새 재생목록',
-          action: () => {
-            const loc = findLocation(pl);
-            createPlaylistAt(loc.arr, loc.index + 1);
-          },
-        },
-        {
-          svg: FOLDER_SVG,
-          label: '같은 위치에 새 폴더',
-          action: () => {
-            const loc = findLocation(pl);
-            createFolder(loc.arr, loc.index + 1);
-          },
-        },
-        '-',
-        { svg: INFO_SVG, label: '세부 정보 (내 편집 · 가사 용량)', action: () => openPlaylistDetail(pl) },
-        { svg: PENCIL_SVG, label: '이름/링크 수정', action: () => { editingItem = pl; renderList(); } },
-        { svg: TRASH_SVG, label: '삭제', action: () => { removeItem(pl); persistAndRender(); } }
-      );
-    }
+    const entries = playlistMenuEntries(pl);
     openCtxMenu(e.clientX, e.clientY, entries);
   };
   return li;
@@ -256,9 +295,10 @@ function buildFolderRow(folder, depth) {
   makeDropTarget(li, folder);
 
   // 열림/닫힘은 폴더 아이콘 모양으로 표현 (별도 caret 컬럼을 두면 재생목록 행과 정렬이 어긋난다)
-  const icon = document.createElement('span');
-  icon.className = 'pl-folder-icon';
-  icon.innerHTML = folder.open ? FOLDER_OPEN_SVG : FOLDER_SVG;
+  const icon = buildCover(folder, 'pl-thumb');
+  const badge = icon.querySelector('.folder-badge');
+  if (badge) badge.innerHTML = folder.open ? FOLDER_OPEN_SVG : FOLDER_SVG;
+  if (folder.color) li.style.setProperty('--folder-color', folder.color);
 
   const meta = document.createElement('div');
   meta.className = 'pl-meta';
@@ -267,20 +307,14 @@ function buildFolderRow(folder, depth) {
   name.textContent = folder.name;
   const sub = document.createElement('span');
   sub.className = 'pl-sub';
-  sub.textContent = `폴더 · ${folder.items.length}개 항목`;
+  sub.textContent = `폴더 · 재생목록 ${countPlaylists(folder)}개`;
   meta.append(name, sub);
-
-  const removeFolder = () => {
-    const loc = findLocation(folder);
-    loc.arr.splice(loc.index, 1, ...folder.items); // 폴더 자리를 안의 항목들로 대체
-    persistAndRender();
-  };
 
   const editBtn = iconButton(PENCIL_SVG, '폴더 이름 수정', () => {
     editingItem = folder;
     renderList();
   });
-  const deleteBtn = iconButton(TRASH_SVG, '폴더 삭제 (안의 항목은 한 단계 밖으로 이동)', removeFolder);
+  const deleteBtn = iconButton(TRASH_SVG, '폴더 삭제 (안의 항목은 한 단계 밖으로 이동)', () => removeFolder(folder));
 
   if (folder === activeFolder) li.classList.add('active');
   // 폴더 재생: 안의 재생목록(하위 폴더 포함) 전부를 한 대기열로
@@ -288,38 +322,16 @@ function buildFolderRow(folder, depth) {
   const shuffleBtn = iconButton(SHUFFLE_SVG, '폴더 전체 셔플 재생', () => playFolder(folder, true));
   li.append(icon, meta, playBtn, shuffleBtn, editBtn, deleteBtn);
   li.style.cursor = 'pointer';
-  li.title = '클릭하여 접기/펼치기 · 우클릭으로 더 보기 · 재생목록이나 폴더를 여기로 드래그하면 폴더 안에 들어갑니다';
+  li.title = '클릭하여 접기/펼치기 · 두 번 클릭하면 보관함에서 열기 · 우클릭으로 더 보기 · 재생목록이나 폴더를 여기로 드래그하면 폴더 안에 들어갑니다';
   li.onclick = () => {
     folder.open = !folder.open;
     persistAndRender();
   };
+  li.ondblclick = (e) => { e.stopPropagation(); openFolderPage(folder); };
   li.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    openCtxMenu(e.clientX, e.clientY, [
-      { svg: PLAY_SVG, label: '폴더 전체 재생', action: () => playFolder(folder, false) },
-      { svg: SHUFFLE_SVG, label: '폴더 전체 셔플 재생', action: () => playFolder(folder, true) },
-      '-',
-      {
-        svg: LIST_PLUS_SVG,
-        label: '이 폴더 안에 새 재생목록',
-        action: () => {
-          folder.open = true;
-          createPlaylistAt(folder.items);
-        },
-      },
-      {
-        svg: PLUS_SVG,
-        label: '이 폴더 안에 새 폴더',
-        action: () => {
-          folder.open = true;
-          createFolder(folder.items);
-        },
-      },
-      '-',
-      { svg: PENCIL_SVG, label: '폴더 이름 수정', action: () => { editingItem = folder; renderList(); } },
-      { svg: TRASH_SVG, label: '폴더 삭제 (항목은 밖으로 이동)', action: removeFolder },
-    ]);
+    openCtxMenu(e.clientX, e.clientY, folderMenuEntries(folder, e.clientX, e.clientY));
   };
   return li;
 }

@@ -10,6 +10,7 @@ import { showToast } from '../ui/toast.js';
 
 export let activeListId = null;
 export let activePlaylistName = ''; // 추천 패널 표시용
+export let activePlaylistThumb = ''; // 최근 재생(홈) 표지용 — 보관함에 없는 재생목록도
 export let activeSources = []; // 지금 대기열을 만든 재생목록들(폴더 재생이면 여럿)
 export let activeFolder = null; // 폴더 재생 중이면 그 폴더
 let loadToken = 0;
@@ -18,7 +19,7 @@ let loadToken = 0;
 export function playPlaylist(listId, shuffle, preset = {}) {
   const ref = allPlaylistRefs().find((p) => p.listId === listId)
     || accountPlaylists.find((p) => p.listId === listId);
-  return playSources([listId], shuffle, preset, { activeId: listId, name: (ref && ref.name) || '' });
+  return playSources([listId], shuffle, preset, { activeId: listId, name: (ref && ref.name) || preset.name || '', thumb: (ref && ref.thumb) || preset.thumb || '' });
 }
 
 // 폴더 재생 — 폴더 안(하위 폴더까지)의 재생목록 전부를 한 대기열로. 셔플이면 전체를 섞는다.
@@ -42,6 +43,7 @@ export async function playSources(listIds, shuffle, preset, info) {
   activeSources = listIds.slice();
   activeFolder = info.folder || null;
   activePlaylistName = info.name || '';
+  activePlaylistThumb = info.thumb || '';
   emit('show-player'); // 재생을 누른 순간 중앙은 곡 구성 대신 영상
   placeholder.hidden = true;
   const token = ++loadToken;

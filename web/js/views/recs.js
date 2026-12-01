@@ -1,4 +1,4 @@
-// ── 추천 곡: 재생 중인 재생목록(폴더 재생이면 전부)과 잘 어울리는 곡을 하단 패널에 표시 ──
+// ── 추천 곡: 재생 중인 재생목록(폴더 재생이면 전부)과 잘 어울리는 곡을 오른쪽 패널의 '추천' 탭에 표시 ──
 // main의 playlist-recs.js가 '두 가수를 함께 담은 공개 재생목록'에 같이 실린 곡을 모아 고른다(게스트도 동작).
 // 새로고침은 다른 가수 조합으로 다시 찾고, 이미 보여 준 곡과 대기열에 있는 곡은 뺀다.
 import { on } from '../core/events.js';
@@ -107,16 +107,22 @@ function renderRecs(items, hadRaw) {
   }
 }
 
-function toggleRecs() {
-  const opening = recsPanel.hidden;
-  recsPanel.hidden = !opening;
-  recsBtn.classList.toggle('active', opening);
-  if (opening) loadRecs(false);
+// 오른쪽 패널 탭: 대기열 ↔ 추천
+const queueTab = document.getElementById('queue-tab');
+const queueListEl = document.getElementById('queue-list');
+const recsRefresh = document.getElementById('recs-refresh');
+function showRecsTab(on) {
+  recsPanel.hidden = !on;
+  queueListEl.hidden = on;
+  recsBtn.classList.toggle('active', on);
+  queueTab.classList.toggle('active', !on);
+  recsRefresh.hidden = !on;
+  if (on) loadRecs(false);
 }
 
 export function initRecs() {
   on('sources', () => { if (!recsPanel.hidden) loadRecs(true); }); // 추천 패널이 열려 있으면 새 재생목록 기준으로 갱신
-  recsBtn.addEventListener('click', toggleRecs);
-  document.getElementById('recs-refresh').addEventListener('click', () => loadRecs(false)); // 다음 추천 배치
-  document.getElementById('recs-close').addEventListener('click', toggleRecs);
+  recsBtn.addEventListener('click', () => showRecsTab(true));
+  queueTab.addEventListener('click', () => showRecsTab(false));
+  recsRefresh.addEventListener('click', () => loadRecs(false)); // 다음 추천 배치
 }

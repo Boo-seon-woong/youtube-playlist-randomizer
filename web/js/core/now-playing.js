@@ -8,8 +8,10 @@ export let lyricsPublishedState = {
 let lyricsStateAt = performance.now(); // 마지막 상태 갱신 시각 — 가사 보기 오버레이의 진행 위치 보간용
 
 export function publishLyricsState(patch = {}) {
+  // 진행 위치 보간 기준 시각은 위치·재생 상태가 바뀔 때만 다시 잡는다 — 볼륨만 바뀐 갱신에서도 잡으면
+  // 진행 바와 가사가 마지막 폴링 위치로 최대 1초가량 되돌아갔다(직접 재생 중 볼륨 슬라이더를 끌 때)
   lyricsPublishedState = { ...lyricsPublishedState, ...patch };
-  lyricsStateAt = performance.now();
+  if ('progress' in patch || 'status' in patch || 'id' in patch) lyricsStateAt = performance.now();
   try { window.lyrics.update(lyricsPublishedState); } catch {}
 }
 

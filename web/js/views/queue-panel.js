@@ -6,7 +6,6 @@ import { trackSource, localPlaylist, removeFromLocalPlaylist } from '../core/pla
 import { TRASH_SVG, LIST_PLUS_SVG, MINUS_SVG } from '../ui/icons.js';
 import { openCtxMenu } from '../ui/ctx-menu.js';
 import { showToast } from '../ui/toast.js';
-import { closeBrowse } from './browse.js';
 import { openAddToPlaylistMenu } from './add-to-playlist.js';
 
 const queueList = document.getElementById('queue-list');
@@ -51,7 +50,6 @@ function renderQueue() {
 
     li.append(num, thumb, meta, del);
     li.onclick = () => {
-      closeBrowse();
       setQueueIndex(i);
       playCurrent();
     };

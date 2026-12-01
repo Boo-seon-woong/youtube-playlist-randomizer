@@ -6,6 +6,8 @@ import { on } from '../core/events.js';
 import { lyricsPublishedState, lyricsProgressNow } from '../core/now-playing.js';
 import { prevTrack, nextTrack, togglePlayback, reshuffleQueue, seekToFraction } from '../core/queue.js';
 import { setText, formatClock } from '../ui/dom.js';
+import { lyricsViewOn, setLyricsView } from '../core/lyrics-view.js';
+import { navigate, currentRoute } from './router.js';
 
 const npThumb = document.getElementById('np-thumb');
 const npTitle = document.getElementById('np-title');
@@ -87,4 +89,13 @@ export function initBottomBar() {
   paintProgressBar();
   document.getElementById('shuffle-btn').addEventListener('click', reshuffleQueue);
   document.getElementById('lyrics-btn').addEventListener('click', () => window.lyricsctl.toggle());
+  // 가사 보기는 지금 재생 화면(영상 위)에 그려진다 — 다른 화면에서 누르면 그 화면으로 가서 켠다
+  document.getElementById('lyrics-view-btn').addEventListener('click', () => {
+    if (currentRoute().name !== 'nowplaying') {
+      navigate('nowplaying');
+      if (!lyricsViewOn) setLyricsView(true);
+    } else {
+      setLyricsView(!lyricsViewOn);
+    }
+  });
 }

@@ -652,294 +652,6 @@ body.add-hidden #add-form {
   cursor: default;
 }
 
-/* ── 재생목록 곡 구성: 플레이어 위 오버레이 — 사이드바 클릭 시 곡 목록만 보여주고 재생은 버튼으로 ── */
-
-#browse-panel {
-  position: absolute;
-  inset: 0;
-  z-index: 3; /* 검색 패널과 같은 층 — DOM 순서상 검색 패널이 위에 그려진다 */
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  padding: 20px 8px 8px;
-}
-
-#browse-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 18px;
-  padding: 0 12px 16px;
-}
-
-#browse-thumb {
-  width: 120px;
-  height: 120px;
-  object-fit: cover;
-  border-radius: 8px;
-  flex-shrink: 0;
-  background: var(--tile);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
-}
-
-#browse-meta {
-  flex: 1;
-  min-width: 0;
-}
-
-.browse-kicker {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--text-sub);
-  letter-spacing: 0.06em;
-}
-
-#browse-name {
-  margin-top: 4px;
-  font-size: 24px;
-  font-weight: 800;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#browse-sub {
-  margin-top: 6px;
-  font-size: 12px;
-  color: var(--text-sub);
-}
-
-#browse-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 14px;
-}
-
-#browse-actions button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 9px 18px;
-  border: none;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  transition: transform 0.1s;
-}
-
-#browse-actions button:hover {
-  transform: scale(1.04);
-}
-
-#browse-actions #browse-play {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-#browse-actions #browse-shuffle {
-  background: transparent;
-  color: var(--text);
-  border: 1px solid #727272;
-}
-
-#browse-actions #browse-shuffle:hover {
-  border-color: var(--text);
-}
-
-#browse-actions #browse-reset {
-  background: transparent;
-  color: var(--text-sub);
-  font-weight: 400;
-  padding: 9px 12px;
-}
-
-#browse-actions #browse-reset:hover {
-  color: var(--text);
-}
-
-/* 곡 행의 '이 재생목록에서 빼기'(내 편집) — 마우스를 올렸을 때만 */
-#browse-list .pl-icon {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  margin-left: auto;
-  flex-shrink: 0;
-  border: none;
-  border-radius: 50%;
-  background: none;
-  color: var(--text-sub);
-  cursor: pointer;
-}
-
-#browse-list li:hover .pl-icon {
-  display: flex;
-}
-
-#browse-list .pl-icon:hover {
-  color: var(--text);
-  background: var(--panel-active);
-}
-
-#browse-list .pl-icon svg {
-  width: 15px;
-  height: 15px;
-}
-
-.q-badge.added {
-  color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-}
-
-#browse-actions svg {
-  width: 14px;
-  height: 14px;
-}
-
-#browse-list {
-  list-style: none;
-  overflow-y: auto;
-  flex: 1;
-}
-
-#browse-list li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-#browse-list li:hover {
-  background: var(--panel-hover);
-}
-
-#browse-status {
-  padding: 24px;
-  text-align: center;
-  color: var(--text-dim);
-  font-size: 13px;
-}
-
-/* ── 검색 결과: 플레이어 패널 위 오버레이 (재생은 뒤에서 계속) ── */
-
-#search-panel {
-  position: absolute;
-  inset: 0;
-  z-index: 3;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  padding: 16px 8px 8px;
-}
-
-#search-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 8px 12px;
-}
-
-#search-head h2 {
-  font-size: 15px;
-  font-weight: 700;
-}
-
-#search-close,
-#browse-close {
-  width: 32px;
-  height: 32px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 50%;
-  background: none;
-  color: var(--text-sub);
-  cursor: pointer;
-}
-
-#search-close:hover,
-#browse-close:hover {
-  color: var(--text);
-  background: var(--panel-hover);
-}
-
-#search-close svg,
-#browse-close svg {
-  width: 16px;
-  height: 16px;
-}
-
-#search-list {
-  list-style: none;
-  overflow-y: auto;
-  flex: 1;
-}
-
-#search-list li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-#search-list li:hover {
-  background: var(--panel-hover);
-}
-
-.s-thumb {
-  width: 64px;
-  height: 36px;
-  object-fit: cover;
-  border-radius: 5px;
-  flex-shrink: 0;
-  background: var(--tile);
-}
-
-#search-list .pl-icon {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-  border: none;
-  border-radius: 50%;
-  background: none;
-  color: var(--text-sub);
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-
-#search-list li:hover .pl-icon {
-  display: flex;
-}
-
-#search-list .pl-icon:hover {
-  color: var(--text);
-  background: var(--panel-active);
-}
-
-#search-list svg {
-  width: 15px;
-  height: 15px;
-}
-
-#search-status {
-  padding: 24px;
-  text-align: center;
-  color: var(--text-dim);
-  font-size: 13px;
-}
-
 /* ── 오른쪽: 재생 대기열 패널 ── */
 
 #queue-panel {
@@ -1100,158 +812,6 @@ body.add-hidden #add-form {
   height: 15px;
   fill: none;
   stroke: currentColor;
-}
-
-/* ── 하단 추천 곡 패널: 재생 바의 토글 버튼으로 열고 닫는 가로 스크롤 카드 목록 ── */
-
-#recs-panel {
-  flex-shrink: 0;
-  margin: 8px 8px 0;
-  padding: 10px 12px 12px;
-  background: var(--panel);
-  border-radius: var(--radius);
-}
-
-#recs-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-bottom: 8px;
-}
-
-#recs-head h2 {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 700;
-  min-width: 0;
-}
-
-#recs-seed {
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--text-dim);
-  max-width: 45vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-#recs-head-buttons {
-  display: flex;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-#recs-head-buttons button {
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 50%;
-  background: none;
-  color: var(--text-sub);
-  cursor: pointer;
-}
-
-#recs-head-buttons button:hover {
-  color: var(--text);
-  background: var(--panel-hover);
-}
-
-#recs-head-buttons svg,
-#recs-panel .r-actions svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-#recs-list {
-  list-style: none;
-  display: flex;
-  gap: 12px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-}
-
-#recs-list li {
-  position: relative;
-  width: 168px;
-  flex-shrink: 0;
-  cursor: pointer;
-}
-
-.r-thumb {
-  display: block;
-  width: 168px;
-  height: 94px;
-  object-fit: cover;
-  border-radius: 6px;
-  background: var(--tile);
-}
-
-.r-title {
-  margin-top: 6px;
-  font-size: 12px;
-  line-height: 1.35;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.r-author {
-  margin-top: 3px;
-  font-size: 11px;
-  color: var(--text-sub);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 카드 호버 시 썸네일 우하단에 액션 버튼 (대기열 추가 / 내 재생목록 추가) */
-.r-actions {
-  position: absolute;
-  top: 60px;
-  right: 6px;
-  display: none;
-  gap: 6px;
-}
-
-#recs-list li:hover .r-actions {
-  display: flex;
-}
-
-.r-actions button {
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.72);
-  color: #fff;
-  cursor: pointer;
-}
-
-.r-actions button:hover {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-#recs-status {
-  padding: 24px;
-  text-align: center;
-  color: var(--text-dim);
-  font-size: 13px;
 }
 
 .ctl-btn.active {
@@ -1444,12 +1004,12 @@ body.seeking #progress-fill::after {
 
 #controls svg,
 #ctx-menu svg,
-#sidebar-head svg,
-#settings-panel svg,
-#sound-panel svg,
-#search-form svg,
-#search-panel svg,
-#browse-panel svg {
+#topbar svg,
+#sidebar svg,
+#view-host svg,
+#queue-panel svg,
+#player-wrap svg,
+#sound-panel svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -1457,9 +1017,8 @@ body.seeking #progress-fill::after {
   stroke-linejoin: round;
 }
 
-/* ── 디자인 설정 모달: 테마 프리셋 + 색상 사용자 지정 ── */
+/* ── 사운드 세팅 모달 + 설정 화면의 테마 프리셋·색상 ── */
 
-#settings-backdrop,
 #sound-backdrop {
   position: fixed;
   inset: 0;
@@ -1470,7 +1029,6 @@ body.seeking #progress-fill::after {
   background: rgba(0, 0, 0, 0.6);
 }
 
-#settings-panel,
 #sound-panel {
   width: 520px;
   max-width: calc(100vw - 32px);
@@ -1483,20 +1041,17 @@ body.seeking #progress-fill::after {
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.5);
 }
 
-#settings-head,
 #sound-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-#settings-head h2,
 #sound-head h2 {
   font-size: 16px;
   font-weight: 700;
 }
 
-#settings-close,
 #sound-close {
   width: 32px;
   height: 32px;
@@ -1510,13 +1065,11 @@ body.seeking #progress-fill::after {
   cursor: pointer;
 }
 
-#settings-close:hover,
 #sound-close:hover {
   color: var(--text);
   background: var(--panel-hover);
 }
 
-#settings-close svg,
 #sound-close svg {
   width: 16px;
   height: 16px;
@@ -1637,12 +1190,6 @@ body.seeking #progress-fill::after {
 
 #settings-reset:hover {
   border-color: var(--text);
-}
-
-/* 디자인 설정 패널은 아래로 스크롤하면 플로팅 가사 창 설정이 이어진다 */
-#settings-panel {
-  max-height: calc(100vh - 64px);
-  overflow-y: auto;
 }
 
 .settings-divider {
@@ -2421,68 +1968,6 @@ body.resizing #content {
 
 body.immersive .resizer {
   display: none;
-}
-
-/* ── 영상 최소화: 좌우 패널을 접듯 중앙을 화면 구성에서 없애고 목록이 그 자리를 채운다 ──
-   display:none이 아니라 폭 0으로 접는 이유: 직접 재생 webview는 레이아웃에서 빠지면 게스트가 끊긴다.
-   폭 0이면 보이지 않으면서 임베드·직접 재생 모두 소리가 이어진다. */
-
-body.center-min #content {
-  flex: 0 0 0;
-  width: 0;
-  min-width: 0;
-  overflow: hidden;
-  border-radius: 0;
-}
-
-/* 직접 재생 웹뷰만은 보이지 않는 실제 크기로 그려 둔다 — 폭 0이면 유튜브가 광고 건너뛰기 버튼도 크기 0으로 그려
-   자동 건너뛰기(sendInputEvent 클릭)가 불가능했고, 광고가 끝까지 무음으로 돌았다(진행 시간은 광고 시간으로 흐름).
-   투명·맨 뒤·입력 통과라 화면과 조작에는 나타나지 않는다. */
-body.center-min #fallback-view.active {
-  position: fixed;
-  left: 0;
-  top: 0;
-  right: auto;
-  bottom: auto;
-  width: 640px;
-  height: 360px;
-  opacity: 0;
-  z-index: -1;
-}
-
-/* 중앙이 빠지면 두 핸들이 나란히 붙는다 → 각 4px로 줄여 합쳐서 8px 경계 하나처럼 보이게 하고,
-   접기 버튼은 위(사이드바 ‹)·아래(대기열 ›)로 어긋나게 배치해 둘 다 누를 수 있게 한다 */
-body.center-min .resizer {
-  width: 4px;
-}
-
-body.center-min .resizer::before {
-  left: 1px;
-}
-
-body.center-min #resize-left .resizer-btn {
-  transform: translate(calc(-50% + 2px), calc(-50% - 26px));
-}
-
-body.center-min #resize-right .resizer-btn {
-  transform: translate(calc(-50% - 2px), calc(-50% + 26px));
-}
-
-body.center-min #resize-right {
-  cursor: default; /* 대기열이 남은 폭을 다 차지하므로 드래그 의미 없음 — 접기 버튼만 */
-}
-
-/* 중앙 최소화 시 남는 폭은 대기열이 가져간다 — 단, 레일 상태의 패널은 좁은 폭을 유지하고
-   그 경우 사이드바가 남는 폭을 가져간다 (둘 다 레일이면 둘 다 좁게 둔다) */
-body.center-min:not(.queue-rail) #queue-panel {
-  flex: 1;
-  width: auto !important;
-}
-
-body.center-min.queue-collapsed:not(.sidebar-rail) #sidebar,
-body.center-min.queue-rail:not(.sidebar-rail) #sidebar {
-  flex: 1;
-  width: auto !important;
 }
 
 /* ── 레일(반 최소화): 드래그로 충분히 좁혔을 때 — 썸네일 타일만 남긴다 ──

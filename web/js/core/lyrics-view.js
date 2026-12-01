@@ -113,6 +113,8 @@ export function fitLyricLines() {
 }
 
 function tickLyricsView(force) {
+  // 영상 레이어가 접혀 있으면(지금 재생 화면이 아님) 그리지 않는다 — 다시 보이면 뷰포트 크기 변화(ResizeObserver)가 바로 다시 그린다
+  if (document.body.classList.contains('video-hidden')) return;
   const s = lyricsPublishedState;
   setText(loTitle, s.title || '');
   setText(loArtist, s.artist || '');
@@ -225,7 +227,7 @@ export function pokeLyricsKind(e) {
   lyricsKindTimer = setTimeout(() => lyricsKindEl.classList.remove('show'), 1800);
 }
 
-function setLyricsView(flag) {
+export function setLyricsView(flag) {
   lyricsViewOn = flag;
   lyricsViewEl.hidden = !flag;
   lyricsViewBtn.classList.toggle('active', flag);
@@ -251,7 +253,6 @@ export function initLyricsView() {
   }, { passive: false });
 
   document.addEventListener('mousemove', pokeLyricsKind);
-  lyricsViewBtn.addEventListener('click', () => setLyricsView(!lyricsViewOn));
 
   new ResizeObserver(() => { if (lyricsViewOn) { fitLyricLines(); tickLyricsView(true); } }).observe(lyricsViewport);
   window.lyricsOverlay.onData((data) => {
