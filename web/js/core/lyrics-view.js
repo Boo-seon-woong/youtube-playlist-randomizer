@@ -151,8 +151,7 @@ function tickLyricsView(force) {
 function updateTranslatedBadges() {
   const d = lyricsViewData;
   const on = !!(d && d.machineTranslated);
-  const tip = !on ? '' : d.translatedBy === 'web' ? '한글 가사를 찾지 못해 웹 번역(Bing·구글)으로 옮긴 가사입니다'
-    : '한글 가사를 찾지 못해 내장 모델로 번역한 가사입니다';
+  const tip = on ? '한글 가사를 찾지 못해 웹 번역(Bing·구글)으로 옮긴 가사입니다' : '';
   loTrBadge.hidden = !on;
   loTrBadge.title = tip;
   npTrBadge.hidden = !(on && lyricsViewOn);
@@ -177,7 +176,7 @@ function lyricsKindRows(d) {
   const kind = d.timeline ? '설명란 곡 목록(타임라인)' : d.origin === 'text' || d.plain ? '텍스트 가사 — 시각 정보 없음' : '싱크 가사 — 줄마다 시각 있음';
   const firstLines = (d.baseLines || d.lines || []).map((l) => String(l.text || '').split('\n')[0]).join(' ');
   let tr;
-  if (d.machineTranslated) tr = d.translatedBy === 'web' ? '웹 번역(Bing·구글)으로 옮김' : '내장 모델로 번역';
+  if (d.machineTranslated) tr = '웹 번역(Bing·구글)으로 옮김';
   else if (/[가-힣]/.test(firstLines)) tr = '한국어 가사 (번역 불필요)';
   else if (d.hasKorean) tr = '가사에 한국어 번역이 들어 있음';
   else if (String(d.augmented || '').startsWith('pron')) tr = '번역 없음 · 한글 발음만 붙임';

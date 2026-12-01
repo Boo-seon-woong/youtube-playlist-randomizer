@@ -264,8 +264,7 @@ function syncMiniVideo() {
 
 function translatedTip(data) {
   if (!data || !data.machineTranslated) return '';
-  return data.translatedBy === 'web' ? '한글 가사를 찾지 못해 웹 번역(Bing·구글)으로 옮긴 가사입니다'
-    : '한글 가사를 찾지 못해 내장 모델로 번역한 가사입니다';
+  return '한글 가사를 찾지 못해 웹 번역(Bing·구글)으로 옮긴 가사입니다';
 }
 
 // 같은 값은 다시 쓰지 않는다 — 같은 글자·속성이라도 다시 쓰면 레이아웃·다시 그리기가 일어난다
