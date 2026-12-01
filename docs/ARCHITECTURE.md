@@ -2,15 +2,73 @@
 
 ## 구성 파일
 
+v2.0.0에서 평평한 저장소를 `src/`(Electron·Node 쪽)와 `web/`(화면)로 나눴다(이전 코드는 `legacy/v1.48.0` 브랜치).
+`package.json`의 `main`은 `src/main/index.js`. 루트 기준 경로(web/·models/·asr/)는 전부 `src/paths.js`(`ROOT`·`WEB_DIR`·`MODELS_DIR`·
+`ASR_DIR`·`SRC_DIR`)에서 가져온다 — 동봉 자원(models·asr·아이콘)은 루트에 그대로 있다.
+
 | 파일 | 역할 |
 |---|---|
-| `main.js` | Electron 메인 프로세스 — 창 생성, 로컬 정적 서버, 재생목록 전곡 수집, 재생목록 메타(첫 곡·곡 수) 조회, 곡 제목 조회(oEmbed), 플레이리스트·디자인 설정 저장 IPC, 광고 도메인 차단(웹뷰 제외), 구글 계정 연동(로그인 창·계정 재생목록·곡 추가)·유튜브 검색·가사 DB 조회·가사 창 |
-| `playlist-recs.js` | 재생목록 단위 추천 — 두 가수를 함께 담은 공개 재생목록에 같이 실린 곡을 모아 고른다(재생목록 동시 등장). 순수 Node, 검색·수집은 main이 넘긴다 |
-| `ad-netprune.js` | 직접 재생 광고 제거 — 웹뷰에 CDP Fetch를 걸어 워치페이지 HTML·`/player` 응답의 광고를 페이지가 받기 전에 '광고 없음' 자리표시로 바꾼다(페이지 안 무조작, 유튜브 감지기 0건 실측). 순수 변환 함수는 `test/ad-netprune.test.js` |
-| `preload.js` | contextBridge — 렌더러에 `store` / `titles` / `playlist` / `uiSettings` / `winctl` / `account` / `ytsearch` / `lyrics` API 노출 |
-| `web/js/` (렌더러, 브라우저 기본 ES 모듈 — 번들러 없음) | 진입점 `main.js`가 각 모듈의 `init()`을 순서대로 부르고 시작 시 저장값을 복원한다. `core/` = 재생·데이터·상태(임베드 `player.js`, 자체 대기열 `queue.js`, 재생목록→대기열 `sources.js`, 직접 재생·오디오 게이트·차단 안내 `fallback.js`, `volume.js`, `immersive.js`, 저장 재생목록·내 편집 `playlists.js`, `account.js`, `theme.js`/`layout.js`/`settings.js`, 가사 보기 오버레이 `lyrics-view.js`, 플로팅 가사 창 설정 상태 `lyrics-settings.js`, 지금 곡 상태 `now-playing.js`) — 화면 모듈을 import하지 않고 `core/events.js`(동기 on/emit)로 알린다. `views/` = 사이드바(+`sidebar-dnd.js`)·곡 구성·검색·추천·대기열·세부 정보·설정/사운드 창·하단/상단 바·키보드. `ui/` = 아이콘·토스트·우클릭 메뉴·DOM 도우미. 가변 상태는 소유 모듈 하나가 `export let`(읽기 전용 실시간 바인딩)으로 내보내고, 다른 모듈은 그 모듈의 setter로만 바꾼다 |
-| `index.html`, `styles.css` | Spotify를 참고한 다크 테마 — 상단 바(로고·검색·계정) + 검은 프레임 위 패널 3개(저장 목록 / 플레이어 / 대기열) + 하단 전폭 재생 바 |
-| `lyrics.html`, `lyrics.css`, `lyrics.js` | 투명 플로팅 가사 창 — 왼쪽 미러 영상(임베드가 막힌 곡은 썸네일, 곡 정보 오버레이·재생바·재생/볼륨 컨트롤) + 오른쪽 이전/현재/다음 블록(줄마다 칩 배경), 마우스를 올리면 설정(톱니) 버튼만(검색·재시도·숨기기는 제거 — 가사 검색은 메인 창, 표시 토글은 Alt+3/설정), 드래그 위치 저장 |
+| `src/main/index.js` | 메인 프로세스 시작점 — 명령줄 스위치(백그라운드 절전 끄기 등), 앱 수명 주기, `whenReady`에서 각 모듈의 `registerIpc()`를 잇기만 한다 |
+| `src/main/context.js` | 여러 모듈이 같이 보는 참조(`port`·`mainWindow`·`lyricsWindow`·`lyricsSettingsWindow`·`analysisWindow`·`webviewWC`). 값은 주인 모듈만 쓰고 나머지는 읽기만 — 모듈끼리 서로 require하지 않으려고 |
+| `src/main/server.js` | 로컬 정적 서버 — **`web/`만** 제공한다(오류 153 때문에 `file://` 대신 `http://127.0.0.1:<임의 포트>`) |
+| `src/main/store.js` | userData JSON: `playlists.json`·`titles.json`·`settings.json` 저장 IPC |
+| `src/main/window.js` | 메인 창 만들기(임베드 프레임마다 가드·UI 숨김, 웹뷰 프리로드), 전체화면·커서 IPC |
+| `src/main/embed.js` | 임베드 자체 UI 제거(`hideEmbedChrome`·`refreshEmbedChrome`, 임베드용 `AD_PRUNE_SNIPPET`)·화질 상한(`qualityCapSnippet`, `mainEmbedQuality`/`capMainEmbed`) |
+| `src/main/fallback.js` | 직접 재생 웹뷰 — CDP 광고 제거 연결, `fallback:prepare`(곡 열기 준비 + 게스트 새 방문자), 신뢰 클릭, f 키 / 메인 창 추적 도메인 차단(`AD_URL_PATTERNS`) |
+| `src/main/audio/guard.js`, `audio/recovery.js` | 오디오 가드 주입·상태(`buildWebviewPreload`, `pushAudioState`) / 크로미움 가짜 출력 감지·복구(`enableChromiumAudioLog`, `checkAudioLog`, `resetAudioOutputIfNeeded`) |
+| `src/main/youtube/` | `innertube.js`(인증 헤더 `authHeaders`·API 키 `getInnertubeCfg`·트리 탐색 `findKey`/`findToken`), `video.js`(oEmbed 제목 + 캐시, 음악 카드·설명란), `playlist.js`(전곡 수집·`playlist:meta`·`collectPlaylistNodes`), `account.js`(로그인 창·계정 재생목록·곡 추가), `search.js`(동영상 검색·`catalog:*` IPC·추천) |
+| `src/main/lyrics/` | 가사 기능 — `state.js`(공유 상태, settings·data는 늘 새 객체로 교체), `settings.js`, `window.js`(플로팅 창·설정 팝업, `sendLyricsToWindow`/`sendLyricsToMain`), `worker.js`(가사 워커 관리), `foreign.js`(발음·웹 번역 `augmentForeignLyrics`), `sync.js`(자동 싱크 엔진 연결·`othersInFront`), `capture.js`(미리 듣기 창·실시간 받기), `persist.js`(가사 저장소 연결), `activate.js`(`activateLyrics`·`applySyncResult`), `manager.js`(지금 곡 가사·미리 찾기·검색/선택/붙여넣기), `offsets.js`, `presets.js`, `controls.js`(전역 단축키·창 끌기/크기), `index.js`(초기화·IPC·단축키·종료 전 저장 — main index.js는 이것만 부른다) |
+| `src/preload.js` | contextBridge — 렌더러에 `store` / `titles` / `playlist` / `uiSettings` / `appinfo` / `winctl` / `lyrics` / `lyricsStorage` / `lyricsctl` / `lyricsOverlay` / `fallbackctl` / `account` / `ytsearch` / `recs` API 노출(렌더러는 늘 `window.x`로 쓴다) |
+| `src/worker/lyrics-worker.js` | 가사 워커(예전 `mt-worker.js`) — 일본어 발음(`pron`)·자동 싱크 음성 인식/정렬(`asr`/`align`) 유틸리티 프로세스, IDLE 우선순위, 5분 유휴면 종료 |
+| `src/inject/audio-guard.js`, `src/inject/analysis-capture.js` | 유튜브 프레임에 심는 코드 — 볼륨 상한·소리 받기 / 미리 듣기 소리 받기 |
+| `src/lib/` | Electron 비의존 순수 Node 모듈(요청 함수는 main이 넘긴다): `lyrics-search.js`·`lyrics-sources.js`(가사 검색·출처), `lyrics-align.js`(정렬), `lyrics-store.js`(가사 저장소), `lyrics-sync.js`(`SyncEngine`), `web-translate.js`(웹 번역), `pronounce.js`(일본어 발음), `asr.js`(whisper 실행기), `playlist-recs.js`(재생목록 단위 추천 — 두 가수를 함께 담은 공개 재생목록에 같이 실린 곡), `ad-netprune.js`(직접 재생 광고 제거 — 웹뷰에 CDP Fetch를 걸어 워치페이지 HTML·`/player` 응답의 광고를 페이지가 받기 전에 '광고 없음' 자리표시로 바꾼다, 페이지 안 무조작·유튜브 감지기 0건 실측; 게스트 새 방문자 `resetGuestVisitor`), `youtube-catalog.js`(유튜브식 검색·채널·재생목록 정보) |
+| `web/js/` (렌더러, 브라우저 기본 ES 모듈 — 번들러 없음) | 진입점 `main.js`가 각 모듈의 `init()`을 순서대로 부르고 시작 시 저장값을 복원한다(최상위에서는 DOM 조회·선언만 — 순환 import에서도 TDZ 오류가 없게). `core/` = 재생·데이터·상태(임베드 `player.js`, 자체 대기열 `queue.js`, 재생목록→대기열 `sources.js`, 직접 재생·오디오 게이트·차단 안내 `fallback.js`, `volume.js`, `immersive.js`, 저장 재생목록·내 편집 `playlists.js`, `account.js`, `theme.js`/`layout.js`/`settings.js`, 최근 재생 `recent.js`, 가사 보기 오버레이 `lyrics-view.js`, 플로팅 가사 창 설정 상태 `lyrics-settings.js`, 지금 곡 상태 `now-playing.js`) — 화면 모듈을 import하지 않고 `core/events.js`(동기 on/emit)로 알린다. `views/` = 화면 전환 `router.js` + 페이지(`home.js`·`search.js`·`library.js`(+`library-items.js`)·재생목록 `browse.js`·`channel.js`·설정 `settings-panel.js`) + 사이드바(+`sidebar-dnd.js`)·대기열/추천 탭·세부 정보·사운드 창·재생목록에 추가 메뉴·하단/상단 바·키보드·가사 검색. `ui/` = 아이콘·토스트·우클릭 메뉴·DOM 도우미. 가변 상태는 소유 모듈 하나가 `export let`(읽기 전용 실시간 바인딩)으로 내보내고, 다른 모듈은 그 모듈의 setter로만 바꾼다 |
+| `web/index.html`, `web/app.css`, `web/styles.css` | 메인 창 — Spotify를 참고한 다크 테마: 상단 바(뒤로/앞으로·검색·계정) + 왼쪽 사이드바(메뉴·보관함 트리·설정) / 가운데 페이지 / 오른쪽 대기열·추천 탭 + 하단 전폭 재생 바 |
+| `web/lyrics.html`, `lyrics.css`, `lyrics.js` | 투명 플로팅 가사 창(일반 script) — 왼쪽 미러 영상(임베드가 막힌 곡은 썸네일, 곡 정보 오버레이·재생바·재생/볼륨 컨트롤) + 오른쪽 이전/현재/다음 블록(줄마다 칩 배경), 마우스를 올리면 설정(톱니) 버튼만(검색·재시도·숨기기는 제거 — 가사 검색은 메인 창, 표시 토글은 Alt+3/설정), 드래그 위치 저장 |
+| `web/lyrics-settings.html/.css/.js`, `web/analysis.html` | 플로팅 창 톱니로 여는 설정 팝업 / 미리 듣기 임베드를 띄우는 숨은 창 페이지 |
+
+## 화면 구성 — 내비게이션 (v2.0.0)
+
+세 패널(저장 목록 / 플레이어 / 대기열) 구성을 **페이지를 오가는 구성**으로 바꿨다. 가운데 영역은 `views/router.js`가 바꾸는
+페이지(`<section class="page" data-page="…">` — 홈 `home`·검색 `search`·보관함 `library`·재생목록 `playlist`·채널 `channel`·
+설정 `settings`·지금 재생 `nowplaying`)이고, 각 화면 모듈이 `registerPage(name, show)`로 등록한다.
+
+- `navigate(name, params, {replace})`가 뒤로/앞으로 기록(최대 50개, 페이지별 스크롤 위치 기억)을 쌓고 `body.route-<name>`을 붙인 뒤
+  `applyLayout()`을 부른다. 같은 화면을 다시 열면 기록을 늘리지 않고 다시 그린다. 뒤로/앞으로 = 상단 바 버튼·**Alt+←/→**·마우스
+  뒤로/앞으로 버튼(3/4). Esc는 화면 이동이 아니라 맨 위 대화 상자 닫기.
+- 왼쪽 사이드바 위쪽 메뉴(홈·검색·보관함·지금 재생), 아래에 보관함 트리(아래 "사이드바 폴더"), 맨 아래 설정. 오른쪽 패널은
+  **재생 대기열 / 추천 탭**(추천은 예전 하단 토글 패널). 설정은 예전 모달 → 설정 페이지, 곡 구성·검색은 예전 플레이어 위
+  오버레이 → 페이지.
+- **영상은 '지금 재생' 페이지나 전체화면(몰입)일 때만 보인다** — `videoVisible()`(core/layout.js) = `body.route-nowplaying` 또는
+  `body.immersive`. 영상 레이어 `#player-wrap`은 페이지가 아니라 고정 레이어다(DOM에서 옮기면 iframe이 다시 로드된다). 그 밖의
+  화면에서는 `body.video-hidden`이 `#player-wrap`을 0×0으로 접고(`display:none`이면 직접 재생 웹뷰가 끊긴다), 직접 재생 웹뷰는
+  `position:fixed` 640×360·`opacity:0`·`z-index:-1`로 그려 둔다(크기 0이면 광고 건너뛰기 버튼도 크기 0 — v1.46.1 교훈). 접혀 있는
+  동안 임베드는 144p 상한(아래 "자원 사용 줄이기"). 재생을 시작하거나 다른 화면을 봐도 영상은 저절로 드러나지 않는다(사용자 결정
+  2026-10-13) — '지금 재생'으로 가는 것은 사용자 클릭(메뉴·하단 바 영상 버튼·홈 카드·가사 보기 버튼)뿐. 예전 '영상 최소화'
+  (`layout.centerMin`, 최소화 버튼, `body.center-min`)는 이것으로 대체됐고 저장값은 `restoreLayout`이 버린다. `centerCollapsed()`는
+  `!videoVisible()`로 남아 있다.
+- **홈**(`views/home.js`): 지금 재생 중인 곡 카드(영상 보기·가사 보기), 최근 재생한 재생목록·폴더(`core/recent.js` — 재생목록
+  `{kind:'playlist', listId, name, thumb}`, 폴더 `{kind:'folder', name, path}`, settings.json `recent`), 내 보관함 바로가기, 처음 쓰는
+  사람에겐 시작 안내.
+- **보관함**(`views/library.js`, 공용 `library-items.js`): 저장한 재생목록·폴더를 카드 그리드로. 폴더를 누르면 그 안으로 들어가고
+  경로(브레드크럼)를 보여 준다. 카드를 폴더 카드나 경로의 상위 폴더 위로 끌어 놓으면 그 폴더로 옮긴다(순서 바꾸기는 사이드바 트리에서).
+  폴더 표지 = 하위 재생목록 썸네일 2×2 콜라주 + 폴더 색(`folder.color`, 8가지 `FOLDER_COLORS`, 우클릭으로 고름, playlists.json에 저장).
+  사이드바 트리·보관함 그리드·홈이 같은 표지를 쓴다.
+
+## 유튜브식 검색 · 채널 (v2.0.0)
+
+- 엔진 `src/lib/youtube-catalog.js`(`createCatalog({innertube})` → `search(query, {type, continuation})`·`channel(id, {tab,
+  continuation})`·`playlistInfo(listId)`; 순수 Node — 요청은 main이 넘기는 `innertube(endpoint, body)`로만, 로그인 상태면 main이
+  인증 헤더를 섞는다). main `src/main/youtube/search.js`가 `catalog:search`/`catalog:channel`/`catalog:playlist` IPC로, preload가
+  `ytsearch.search/channel/playlistInfo`로 노출. 파서는 픽스처(`test/fixtures/catalog/`)로 `test/youtube-catalog.test.js`가 시험한다.
+- 검색 페이지(`views/search.js`): 탭 전체·노래·동영상·재생목록·채널, 끝까지 내리면 이어받기(continuation). **유튜브 기본(필터 없는)
+  검색은 거의 영상만 주므로 '전체'는 `type:'all'` + 재생목록 검색 + 채널 검색을 동시에 보내 섞는다.** 같은 검색어·탭으로 돌아오면
+  (뒤로 가기) 다시 받지 않는다.
+- 채널 페이지(`views/channel.js`): 검색 결과·곡의 게시자 이름에서 들어온다. 탭 동영상(최신순)·인기·발표곡·재생목록·홈 — 채널에 없는
+  탭은 숨긴다('- Topic' 채널은 홈 탭뿐). 채널 탭의 영상에는 게시자 이름이 비어 있어 `header.name`으로 채운다.
+- 검색·채널에서 찾은 재생목록은 재생목록 페이지로 열고 보관함에 저장할 수 있다(`savePlaylistToLibrary` — 링크만, 이미 있으면 알리기만).
+  **`thumb`는 11자 영상 id로만 저장한다** — 검색 결과의 thumb는 이미지 주소라 쓰지 않고 `firstVideoId`나 id 꼴인 값만. 유튜브 자동
+  믹스(`RD…`)는 저장할 수 없다(`canSaveList`).
 
 ## 사이드바 폴더 (playlists.json 구조)
 
@@ -20,7 +78,7 @@
 ```json
 [
   { "type": "playlist", "name": "이름", "url": "https://…list=PL…", "listId": "PL…" },
-  { "type": "folder", "name": "폴더명", "open": true, "items": [ /* playlist 또는 folder 항목들 */ ] }
+  { "type": "folder", "name": "폴더명", "open": true, "color": "#…", "items": [ /* playlist 또는 folder 항목들 */ ] }
 ]
 ```
 
@@ -41,6 +99,9 @@
 - `type` 없는 구버전 항목은 로드 시 `type:"playlist"`로 자동 마이그레이션 (`normalizeItems`, 재귀).
 - 폴더 삭제 시 안의 항목은 한 단계 위(부모 배열의 그 자리)로 이동한다 (비파괴).
 - 이름/링크는 연필 버튼의 인라인 폼으로 수정하며, 링크 수정 시 `listId`를 다시 추출한다.
+- (v2.0.0) 사이드바 행을 누르면 재생목록 페이지가 열리고, 폴더 행에는 색(`color`, 선택)과 보관함과 같은 표지가 붙는다.
+  같은 데이터를 보관함 페이지가 카드 그리드로도 보여 준다(위 "화면 구성"). 데이터 모델은 `web/js/core/playlists.js`,
+  트리 그리기는 `views/sidebar.js`, 드래그 앤 드롭은 `views/sidebar-dnd.js`(보관함 카드·경로도 같은 `makeDropTarget`을 쓴다).
 
 ### 재생목록 썸네일·곡 수 (`thumb` / `count` 필드)
 
@@ -54,23 +115,23 @@
   찾는다** (`findVideoCountText`). 페이지 HTML 전체를 정규식으로 긁으면 UI 언어팩의
   "동영상 1개..." 같은 가짜 매치가 먼저 걸린다 (실제로 겪은 버그).
 
-## 재생목록 곡 구성 보기 (사이드바 클릭 ≠ 재생)
+## 재생목록 페이지 (사이드바 클릭 ≠ 재생)
 
-사이드바 행을 클릭하면 바로 재생하지 않고 **중앙(플레이어 위 오버레이 `#browse-panel`)에 곡
-구성만** 보여준다. 재생 중인 대기열(셔플 순서 포함)을 덮어쓰지 않고 다른 재생목록을 살펴보기
-위한 것으로, 오른쪽 대기열 패널은 항상 "지금 재생 중인 것"만 가리킨다.
+사이드바·보관함의 재생목록을 클릭하면 바로 재생하지 않고 **재생목록 페이지**(`views/browse.js`, `#browse-panel` —
+v2.0.0부터 라우터 페이지 `playlist`, 예전엔 플레이어 위 오버레이)에 곡 구성만 보여준다(`openPlaylistPage` → `navigate('playlist')`
+→ `openBrowse`). 검색·채널에서 고른 유튜브 재생목록도 같은 페이지로 연다. 재생 중인 대기열(셔플 순서 포함)을 덮어쓰지 않고
+다른 재생목록을 살펴보기 위한 것으로, 오른쪽 대기열 탭은 항상 "지금 재생 중인 것"만 가리킨다.
 
 - `openBrowse(pl)`이 재생과 같은 스트리밍 수집(`fetchFirst` → `fetchMore` 반복)으로 곡을 받아
   도착하는 대로 행을 이어 붙인다(`appendBrowseRows` — 배치마다 전체 재렌더 없음). `browseToken`으로
   닫기/다른 목록 열기 시 진행 중인 수집을 중단한다.
-- 오버레이는 `#search-panel`과 같은 z-index 층에 DOM상 앞에 두어 검색 패널이 위에 그려진다.
-  영상 요소는 그대로 아래에 있으므로 재생은 끊기지 않는다.
+- (v1.x) 오버레이는 `#search-panel`과 같은 z-index 층에 DOM상 앞에 두어 검색 패널이 위에 그려졌다. v2.0.0에서는 둘 다
+  페이지라 해당 없음. 영상 레이어는 페이지와 별개로 그대로 있으므로 재생은 끊기지 않는다.
 - 화면의 **재생 / 셔플 재생** 버튼, 또는 곡 행 클릭(그 곡부터 순서대로)이 `playFromBrowse` →
   `playPlaylist(listId, shuffle, preset)`를 부른다. 전곡을 이미 받았으면 `preset.items`로 넘겨
-  **재수집 없이** 즉시 대기열을 만들고, `preset.startId`로 시작 곡을 정한다. `playPlaylist`는
-  시작 시 `closeBrowse()`로 오버레이를 닫아 중앙을 영상으로 되돌린다.
-- 대기열 곡 클릭·검색/추천의 "지금 재생"·몰입 모드 진입도 오버레이를 닫는다. 자동 다음 곡 진행은
-  닫지 않는다 (목록을 읽는 중 곡이 바뀌어도 화면이 튀지 않도록).
+  **재수집 없이** 즉시 대기열을 만들고, `preset.startId`로 시작 곡을 정한다. v2.0.0부터 재생을 시작해도
+  **보고 있는 페이지는 그대로**다(영상은 '지금 재생'에서만 — 위 "화면 구성"). (v1.x에서는 `playPlaylist`·대기열 곡 클릭·
+  검색/추천의 "지금 재생"·몰입 진입이 `closeBrowse()`로 오버레이를 닫아 중앙을 영상으로 되돌렸다.)
 - 행의 셔플 아이콘과 우클릭 메뉴의 재생/셔플 재생은 예전처럼 즉시 재생하는 지름길로 남겨 두었다.
 
 ## 재생 구조: 자체 대기열
@@ -146,9 +207,9 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
   대상이 아니며 재생/셔플만 가능. 계정 폴더는 **접힌 상태로 시작한다**(`accountOpen = false`) —
   앱을 켜거나 로그인한 직후에 로컬 목록이 먼저 보이게 하기 위해서다. 헤더 행을 누르면 펼쳐지고,
   이 상태는 저장하지 않으므로 다시 실행하면 또 접혀 있다.
-- **검색**: 상단 바 검색창 → InnerTube `search`(동영상 필터, 비로그인도 동작) → 결과를
-  플레이어 위 오버레이로 표시. 곡 단위로 **지금 재생**(현재 곡 다음에 삽입) / **대기열에
-  추가** / (로그인 시) **계정 재생목록에 추가**를 지원한다.
+- **검색**: 상단 바 검색창 → 검색 페이지(InnerTube `search`, 비로그인도 동작 — v2.0.0부터 유튜브식으로 영상·채널·재생목록을
+  함께, 위 "유튜브식 검색"). 곡 단위로 **지금 재생**(현재 곡 다음에 삽입) / **대기열에
+  추가** / **재생목록에 추가**(저장한 재생목록 = 내 편집, 로그인 시 계정 재생목록)를 지원한다.
 - **곡 추가**: InnerTube `browse/edit_playlist`(`ACTION_ADD_VIDEO`) — 유튜브 웹의
   "재생목록에 저장"과 동일한 엔드포인트. 좋아요 목록(LL)은 이 API로 추가할 수 없어 대상에서 제외.
 - **로그아웃**: 세션 쿠키 전체 삭제(`clearStorageData`) → 게스트 모드로 복귀.
@@ -156,9 +217,9 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
 
 ## 추천 곡 (재생목록 단위, v1.42.0 — 게스트도 동작)
 
-하단 재생 바의 별 버튼으로 여닫는 하단 패널. **지금 재생 중인 재생목록(폴더 재생이면 폴더 안 전부)의 곡과
-잘 어울리는 곡**을 가로 스크롤 카드로 보여준다. 엔진은 `playlist-recs.js`(Electron 비의존 순수 Node — 재생목록
-검색·수집 함수는 main이 넘긴다), 렌더러는 대기열 곡 `{id,title,author,seconds}`를 `recs:fetch`로 보낸다.
+오른쪽 패널의 **'추천' 탭**(v2.0.0 — 예전엔 하단 재생 바의 별 버튼으로 여닫는 하단 패널). **지금 재생 중인 재생목록(폴더 재생이면 폴더 안 전부)의 곡과
+잘 어울리는 곡**을 보여준다(`views/recs.js`). 엔진은 `src/lib/playlist-recs.js`(Electron 비의존 순수 Node — 재생목록
+검색·수집 함수는 `src/main/youtube/search.js`가 넘긴다), 렌더러는 대기열 곡 `{id,title,author,seconds}`를 `recs:fetch`로 보낸다.
 
 - **방식 — 재생목록 동시 등장**(Spotify식 item-item 협업 필터링을 유튜브 공개 재생목록으로):
   1. 우리 재생목록에서 **서로 다른 두 가수**를 뽑아(곡 수의 제곱근 가중 무작위, 12쌍) "가수A 가수B"로 재생목록을
@@ -242,7 +303,7 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
 ## 개발 중 확인된 유튜브 제약 (경험적 사실)
 
 - **오류 153**: referer 없는 `file://`에서 임베드 재생이 차단된다.
-  → UI를 `http://127.0.0.1:<random port>` 내장 정적 서버로 서빙.
+  → UI를 `http://127.0.0.1:<random port>` 내장 정적 서버(`src/main/server.js`, `web/`만 제공)로 서빙.
 - **`loadPlaylist(ID배열)`은 현행 플레이어가 조용히 무시한다.** 배열 기반 재생목록 로드에
   의존하지 말 것.
 - **재생목록 응답에는 곡 목록 외의 섹션(맞춤 동영상 등)이 함께 실리고, 각 섹션이 continuation
@@ -258,7 +319,9 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
 - `hidden` 속성은 명시적 CSS `display` 규칙에 진다 → `[hidden] { display: none; }` 오버라이드 필요.
 - **contextBridge 전역과 같은 이름의 최상위 `let`은 SyntaxError를 낸다** ("Identifier 'account'
   has already been declared") — 렌더러 스크립트 전체가 실행되지 않는다. 브리지 이름과 렌더러
-  상태 변수 이름을 겹치지 않게 할 것 (`window.account` ↔ `accountState`).
+  상태 변수 이름을 겹치지 않게 할 것 (`window.account` ↔ `accountState`). v2.0.0의 `web/js/`는 ES 모듈이라 최상위 선언이
+  모듈 범위(전역과 안 겹침)지만, 일반 script인 `web/lyrics.js`·`web/lyrics-settings.js`에는 그대로 해당한다 — 관례는 유지
+  (브리지는 늘 `window.x`로 쓴다).
 - **iframe API 로드 경쟁**: 캐시된 리로드에서는 `www-widgetapi`가 렌더러 모듈(web/js/core/player.js `initPlayer`)보다 먼저 실행을
   끝내 `onYouTubeIframeAPIReady`가 영영 불리지 않을 수 있다 → 콜백 정의 직후
   `window.YT && YT.Player`면 직접 호출하는 가드 필요.
@@ -300,7 +363,7 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
   (`adprune-preload.js`, `contextIsolation:false`)가 인라인 `var ytInitialPlayerResponse`를 전역 접근자로,
   `/youtubei/v1/player` 응답을 `JSON.parse`·`Response.prototype.json` 후킹으로 잡아 광고 필드를 지웠다.
   **v1.41.0에서 이 페이지 안 방식을 버렸다** — 유튜브 감지기에 매 페이지 걸렸다(아래 v1.41.0 항목).
-  임베드 프레임에는 같은 코드(main.js의 `AD_PRUNE_SNIPPET`)를 `hideEmbedChrome`에서 그대로 주입한다 —
+  임베드 프레임에는 같은 코드(`src/main/embed.js`의 `AD_PRUNE_SNIPPET`)를 `hideEmbedChrome`에서 그대로 주입한다 —
   임베드 플레이어(`player_embed_es6`)에는 아래의 13개 감지기 묶음이 없다(시험 JSON·미끼 선택자 0건, 실측).
   광고 송출 도메인은 `AD_URL_PATTERNS`에서 **제거**했다(analytics·moat만 남음) — 막는 것이 감지의 원인이다.
   **옛 요소 이름의 감지 판정은 요소의 존재가 아니라 "보이는지"로 해야 한다.** `yt-playability-error-supported-renderers`는
@@ -332,7 +395,7 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
     고정)만으로는 0건. 그 밖의 감지기: Object.prototype 함정(`o.p_`), Array.push 가로채기(`o.a_`), 알려진 주입
     스크립트 문자열(`s.i_`), 응답 무결성(`trackingParam`에 담긴 경로·값과 대조 — 안내문 필드를 고치면 재생 차단),
     플레이어 쪽 이상 감지(건너뛰기 클릭 `isTrusted`, 프리롤 시청 40% 미만, SABR 문맥 유형 5인데 프리롤 자리 없음).
-  - **광고 제거를 페이지 밖으로**(`ad-netprune.js`): main이 웹뷰 webContents에 CDP `Fetch`(Fetch 도메인만 — 페이지에서
+  - **광고 제거를 페이지 밖으로**(`src/lib/ad-netprune.js`, 연결은 `src/main/fallback.js`): main이 웹뷰 webContents에 CDP `Fetch`(Fetch 도메인만 — 페이지에서
     보이지 않음)를 걸어 워치페이지 HTML의 인라인 `ytInitialPlayerResponse`와 `/youtubei/v1/player` 응답을 **페이지가 받기
     전에** 고친다. 실제 광고는 유튜브가 광고 없을 때 보내는 자리표시(`clientForecastingAdRenderer`)로 바꾸고 프리롤
     자리(`AD_PLACEMENT_KIND_START`)는 남긴다(SABR 유형 5 대조 통과), `adSlots`는 지우고 `playerAds`·
@@ -356,8 +419,17 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
     실제 광고가 잡힌 곡을 포함해 40여 번 열어 **광고 0건·오류 화면 0건·감지 0건**(앱의 프리로드·CSS·주입 스크립트
     원문을 넣은 모드 포함, 13개 감지기 91건 기록 모두 '감지 안 됨'). 옛 방식은 같은 조건에서 매 페이지 4개 감지.
     실제 앱(격리 프로필)에서 10곡 연속 재생·곡 전환·안내 흉내 → 새 신원 전환 확인. 광고가 잡혔던 곡은 본편이
-    몇 초 늦게 시작한다(5~10초, 광고를 그대로 두면 15~30초). 단위 시험: `node --test test/fallback-session.test.js
-    test/ad-netprune.test.js` (`node --test test/`로 돌리면 test/lyrics-eval의 평가 스크립트까지 실행되니 주의).
+    몇 초 늦게 시작한다(5~10초, 광고를 그대로 두면 15~30초 — v2.0.0에서 3~4초로, 아래 항목). 단위 시험은 DEVELOPMENT.md
+    "단위 시험"(`node --test test/`로 돌리면 test/lyrics-eval의 평가 스크립트까지 실행되니 주의).
+  - **v2.0.0 — 광고가 잡힌 곡의 시작 지연(약 7초) 해소: 게스트 세션은 곡마다 새 방문자 (2026-12, SABR 응답 해독 실측)**.
+    응답의 광고를 걷어내도 광고가 배정된 곡은 본편이 약 7.2초 늦게 시작했다. 원인은 서버다: 워치페이지를 만들 때 프리롤을 배정하면
+    첫 `videoplayback`(SABR) 응답에 미디어 대신 `SABR_CONTEXT_UPDATE`(문맥 유형 5, 대기 4000ms) +
+    `NEXT_REQUEST_POLICY.backoff_time_ms=4000`을 보내고, 광고 영상 스트림을 받아 가기 전엔 본편을 주지 않는다 — 광고 없이 재생하는
+    클라이언트는 매번 4초를 그냥 기다린다. **클라이언트에서 backoff를 지우면 오히려 나빠졌다(10.8초)** — 서버가 4초가 찰 때까지 빈
+    응답만 준다. 광고를 본 기록이 없는 방문자는 곡마다 광고가 배정되지만, **쿠키 없는 첫 방문 페이지에는 프리롤이 배정되지 않았다**
+    (7곡×2회 모두 linear 0, 유형 5 대기 0건, 감지기 0건). 그래서 `fallback:prepare`가 기본 세션이 아닌 세션이면
+    `resetGuestVisitor(ses)`(`src/lib/ad-netprune.js` — **쿠키만** 지운다, HTTP 캐시는 남겨 페이지 로드는 그대로 빠르다)를 부른다 →
+    실측 3~4초. **계정 세션(기본 세션 — `LOGIN_REQUIRED` 곡)에는 절대 쓰지 않는다** — 로그인이 풀린다.
   - 유지비용: 유튜브가 인라인 응답 이름(`var ytInitialPlayerResponse = `)이나 응답 구조를 바꾸면 조용히 통과(광고가
     다시 보임, 소리는 오디오 게이트가 막음)한다. 감지기 목록이 바뀌면 하네스로 다시 잰다.
 - **오디오 게이트(호스트 단) — "실제 음악이 재생 중"일 때만 소리를 연다.** 페이지 안에서 광고 클래스를
@@ -442,23 +514,24 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
 
 ## 하단 재생 바 (현재 곡 표시)
 
-화면 하단 전폭 바에 현재 곡 썸네일·제목·아티스트와 셔플/이전/다음 버튼, 오른쪽에
-추천/사운드 세팅(+볼륨 슬라이더)/디자인 설정/전체화면 버튼을 표시한다.
+화면 하단 전폭 바(`views/bottom-bar.js`)에 현재 곡 썸네일·제목·아티스트와 셔플/이전/재생·일시정지/다음 버튼·진행 바,
+오른쪽에 가사 보기/플로팅 가사 창/대기열 패널/사운드 세팅(+볼륨 슬라이더)/지금 재생(영상)/전체화면 버튼을 표시한다
+(v2.0.0 — 추천은 대기열 패널의 탭, 설정은 사이드바 맨 아래 '설정' 페이지로 옮겼다).
 
-- 표시 갱신은 `setNowPlaying(id, title, author, badge)` 단일 진입점 — 임베드 재생은
+- 표시 갱신은 `setNowPlaying(id, title, author, badge)`(core/now-playing.js) 단일 진입점 — 임베드 재생은
   `onStateChange`의 `getVideoData()`로, 폴백 재생은 `startFallback`이 titleCache로 채운다
   (폴백은 "직접 재생" 배지 표시).
 - **폴백 재생 중에는 iframe의 잔여 상태 변화를 무시한다** (`fallbackActive` 가드) —
   `stopVideo()` 등이 발화시키는 onStateChange가 폴백 곡 표시·배지를 덮어쓰는 것 방지.
 
-## 디자인 설정 (테마 커스터마이징)
+## 디자인 설정 (테마 커스터마이징 — 설정 페이지)
 
-하단 재생 바의 톱니 버튼 → 모달에서 테마를 바꾼다 (Slack의 테마 설정 참고).
+설정 페이지(사이드바 맨 아래 '설정', `views/settings-panel.js` — v2.0.0 이전엔 하단 재생 바 톱니 버튼의 모달)에서 테마를 바꾼다 (Slack의 테마 설정 참고).
 
 - 저장 값은 **기본 3색뿐**: `settings.json` = `{ accent, base, panel }` (+ 사운드 세팅의
   `volume` — 아래 섹션). 나머지 표면 색(hover·active·input·tile)은 styles.css의
   `color-mix()`가 패널 색에서 파생하므로 어떤 색을 골라도 단계가 자동으로 맞는다.
-- 적용은 renderer `applyTheme()`이 `documentElement` 인라인 스타일로 `--accent`/`--bg-base`/`--panel`을
+- 적용은 렌더러 `applyTheme()`(core/theme.js)이 `documentElement` 인라인 스타일로 `--accent`/`--bg-base`/`--panel`을
   덮어쓰는 방식. 프리셋 6종 + `input[type=color]` 3개(input 이벤트로 실시간 미리보기,
   change에서 저장) + 기본 테마 복원 버튼.
 - 포인트 색은 **대기 상태에서도 보이도록** 저장 버튼(CTA)·사이드바 헤더 아이콘·입력창 포커스
@@ -470,11 +543,11 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
 
 ## 패널 접기 / 폭 조절 (사이드바·대기열)
 
-`#app`은 `사이드바 | .resizer | 플레이어 | .resizer | 대기열`의 flex 행이고, 패널 사이 8px
+`#app`은 `사이드바 | .resizer | #content(페이지 + 영상 레이어 #player-wrap) | .resizer | 대기열·추천`의 flex 행이고, 패널 사이 8px
 간격 자체가 폭 조절 핸들(`.resizer`)이다. 핸들 가운데의 알약 버튼(`.resizer-btn`, ‹ ›)이
 접기/펼치기 토글 — 접힌 상태에서도 핸들과 버튼은 남아 있어 언제든 다시 펼칠 수 있다.
 
-- 상태는 `layout = { sidebarWidth, queueWidth, sidebarCollapsed, queueCollapsed }` 하나로,
+- 상태는 `layout = { sidebarWidth, queueWidth, sidebarCollapsed, queueCollapsed, sidebarRail, queueRail, addFormOpen }` 하나로(core/layout.js),
   `settings.json`의 `layout`에 저장 (테마·볼륨과 한 객체). `applyLayout()`이 인라인 `width`와
   `body.sidebar-collapsed` / `body.queue-collapsed` 클래스, 버튼 아이콘·툴팁을 갱신한다.
 - 드래그는 Pointer Events + `setPointerCapture`. **드래그 중 `body.resizing`이 `#content`의
@@ -482,7 +555,9 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
   넘어가 드래그가 끊기기 때문. 폭은 `PANEL_LIMITS`(사이드바 200~520, 대기열 220~560)와
   창 폭의 45%로 클램프되어 플레이어가 짓눌리지 않는다. 접힌 패널의 핸들은 드래그를 무시한다.
 - 몰입 모드에서는 핸들도 함께 숨긴다 (`body.immersive .resizer`).
-- **영상 최소화** (`layout.centerMin`, 하단 바 최소화 버튼): 좌우 패널을 접듯 중앙을 화면 구성에서
+- **(v1.45.0~v1.48.0, v2.0.0에서 대체) 영상 최소화** (`layout.centerMin`, 하단 바 최소화 버튼) — 지금은 영상이 '지금 재생'
+  페이지에서만 보이고 그 밖에선 `body.video-hidden`으로 접힌다(위 "화면 구성"). 아래 교훈(폭 0 vs `display:none`, 웹뷰 640×360
+  고정, 재생이 영상을 드러내지 않을 것)은 그대로 이어받았다. 예전 동작: 좌우 패널을 접듯 중앙을 화면 구성에서
   없앤다. `body.center-min`에서 `#content`를 **폭 0**(`flex: 0 0 0; overflow: hidden`)으로 접고
   대기열(사이드바가 접혔으면 사이드바)이 `flex: 1`로 그 자리를 채운다. 두 핸들이 나란히 붙으므로
   각 4px로 줄여 경계 하나처럼 보이게 하고 접기 버튼은 위(사이드바 ‹)·아래(대기열 ›)로 어긋나게 둔다.
@@ -611,12 +686,13 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
 - **현지화 제목 우선**: 임베드 `getVideoData()`는 원어 제목을 주지만 재생목록 스크랩(hl=ko)의 `titleCache`엔
   한국어 현지화 제목이 있다 — 상태 변화 때도 캐시를 우선해, 폴백 전환/상호작용 후에야 한국어로 바뀌던
   불일치를 없앴다.
-- **내장 기계 번역**(`machineTranslateLyrics`): 한국어 가사를 못 찾은 곡에서만, 동봉된 M2M100-418M
+- **(옛 기능 — v2.0.0에서 내장 모델 번역 전부 제거, 지금은 웹 번역뿐) 내장 기계 번역**(`machineTranslateLyrics`): 한국어 가사를 못 찾은 곡에서만, 동봉된 M2M100-418M
   (양자화 ONNX, `models/` 611MB)을 transformers.js로 돌려 각 줄 아래에 한국어를 병기한다(외부 요청 없음 —
   `env.allowRemoteModels=false`). 원어는 가나/한자/키릴 감지로 추정(ja/zh/ru, 그 외 en). 백그라운드로
   4줄마다 화면 갱신, 결과는 `userData/mt-cache/<source>-<id>.json`에 저장돼 재생마다 재번역하지
   않는다. `machineTranslate` 설정(기본 켬)으로 끌 수 있다. 상태 표기는 "한글 번역 없음 · 기계 번역".
-  **경량화(게임 프레임 드랍 방지)**: 추론은 별도 유틸리티 프로세스 `mt-worker.js`에서 돈다
+  **경량화(게임 프레임 드랍 방지)**: 추론은 별도 유틸리티 프로세스 `mt-worker.js`(지금의 `src/worker/lyrics-worker.js` —
+  발음·자동 싱크만 맡고 관리 함수는 `src/main/lyrics/worker.js`의 `getLyricsWorker`/`runWorkerJob`/`scheduleLyricsWorkerStop`)에서 돈다
   (`utilityProcess.fork`, main의 `getMtWorker`/`runMtJob` — 잡 `{id, lines[], src}` → 줄마다 `{type:'line'}`,
   끝에 `{type:'done'}`). 메인 프로세스 안에서 BELOW_NORMAL+2스레드로 돌리는 1차 시도로는 게임 프레임이
   30%+ 떨어졌다 — 워커는 시작 시 스스로 IDLE 우선순위(`os.setPriority(PRIORITY_LOW)`, Windows
@@ -653,7 +729,7 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
   `pulseLyricsOutline()`으로 드래그 때와 같은 점선 테두리를 0.7초 띄운다.
 - **설정 팝업**: 플로팅 창의 톱니는 메인 창을 열지 않고 `lyrics-settings.html`(프레임 없는 반투명 카드,
   플로팅 창과 같은 분위기)을 플로팅 창 옆에 띄운다. 팝업 밖(다른 창·프로그램)을 누르면 포커스를 잃는 순간 닫힌다(`blur`, v1.44.0) —
-  톱니를 다시 눌러 닫은 경우 그 클릭으로 다시 열리지 않게 400ms 안의 재열기는 무시. 값은 main이 소유하며 메인 창의 디자인 설정 섹션과
+  톱니를 다시 눌러 닫은 경우 그 클릭으로 다시 열리지 않게 400ms 안의 재열기는 무시. 값은 main이 소유하며 메인 창의 설정 페이지 섹션과
   팝업 양쪽에 `lyrics:settings`로 뿌려 항상 같다.
 - **글꼴**: `fontFamily`(default/noto-sans/ibm-plex/gowun-dodum/noto-serif/nanum-myeongjo/gowun-batang) —
   Google Fonts 웹폰트라 오프라인이면 시스템 글꼴로 대체된다. 가사 보기(영상 위 가사)는 별도로
@@ -667,7 +743,7 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
   `BrowserWindow.setIgnoreMouseEvents(true)`로 창 전체를 히트 테스트에서 빼 클릭·이동이 아래 창으로
   그대로 전달된다. `{forward: true}`는 쓰지 않는다 — 마우스 이동까지 받으면 눌리지도 않는 버튼이
   hover로 떠서 혼란스럽다. 창 쪽은 `body.locked`로 동작 버튼/볼륨 팝오버를 감춰 잠긴 상태임을 보여준다.
-  **잠금 중에는 창을 드래그하거나 누를 수 없으므로 해제는 메인 창의 디자인 설정에서 한다.**
+  **잠금 중에는 창을 드래그하거나 누를 수 없으므로 해제는 메인 창의 설정 페이지(또는 Alt+4)에서 한다.**
   검증(Windows, 실측): 잠금 켜기 전 창 중앙 좌표의 `WindowFromPoint`는 가사 창(`YouTube Music Lyrics`),
   켠 뒤에는 그 아래 창(`Program Manager`)을 돌려준다 — 해제하면 다시 가사 창.
 - **전역 단축키(Alt+1~5)**: `globalShortcut`으로 등록한 OS 핫키. Alt+1/Alt+2는 마스터 볼륨 ∓1
@@ -733,7 +809,7 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
   - 검색창 기본값은 유튜브 제목이 아니라 **정제한 제목/아티스트**(`lyrics:parse`).
   - 한계: DB에 한국어 표기 제목이 없는 곡(예: "래그트레인"만 있고 "ラグトレイン"로 등록된 경우)은 못 찾는다 —
     표기 변환 사전이 없다.
-- `main.js`가 이 후보 조합으로 **ALSong SOAP API를 먼저 검색**한다. 검색 결과(최대 100건)는 가사 본문을
+- (v1.x 초기 — 지금은 `src/lib/lyrics-search.js`가 여러 출처를 동시에 조회한다, 아래 "가사 검색 재설계") `main.js`가 이 후보 조합으로 **ALSong SOAP API를 먼저 검색**한다. 검색 결과(최대 100건)는 가사 본문을
   받기 전에 제목·아티스트 일치도로 정렬해 상위 16건만 상세 가사를 병렬로 받고 한글 포함 여부를 확인한다
   (제목 단독 검색은 여러 가수의 곡이 섞여 오므로 자르기 전에 정렬해야 한다).
 - ALSong 후보는 한글 포함 여부를 최우선으로 하고, 제목·가수 일치도와 가사 마지막 시각(재생시간
@@ -752,10 +828,10 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
   호출한다(`LYRICS_TOP_LEVEL`). 표시·숨김·설정 토글 후에도 최상위가 유지됨을 확인.
 - 검색 버튼으로 ALSong/LRCLIB 결과를 직접 선택할 수 있고, 현재 창의 위치는
   `%APPDATA%/YouTube Music Player/lyrics-window.json`에 저장된다.
-- 창 설정 UI는 메인 창 **디자인 설정 패널을 아래로 스크롤하면 나오는 "플로팅 가사 창" 섹션**이다
-  (`#lyrics-settings`, 패널은 `max-height` + `overflow-y: auto`). 가사 창의 톱니 버튼은
-  `lyrics:settings:open` → main이 메인 창을 앞으로 가져오고 `lyrics:open-settings`를 보내 렌더러가 패널을
-  열고 끝까지 스크롤한다. 값은 `lyricsOverlay.saveSettings`/`resetSettings` IPC로 main이
+- 창 설정 UI는 메인 창 **설정 페이지를 아래로 스크롤하면 나오는 "플로팅 가사 창" 섹션**이다
+  (`#lyrics-settings`, `views/settings-panel.js` — v2.0.0 이전엔 디자인 설정 모달 아래쪽). 플로팅 창의 톱니(`lyrics:settings:open`)는
+  이제 메인 창이 아니라 별도 설정 팝업을 연다(`showLyricsSettingsWindow`, 위 "설정 팝업"). 렌더러는 아직 `lyrics:open-settings`를
+  받으면 설정 페이지로 이동(`navigate('settings')`)해 그 섹션까지 스크롤하지만, 지금 main에는 이 메시지를 보내는 곳이 없다. 값은 `lyricsOverlay.saveSettings`/`resetSettings` IPC로 main이
   `%APPDATA%/YouTube Music Player/lyrics-settings.json`에 저장하고, 바뀐 설정을 가사 창과 메인 창 양쪽에
   `lyrics:settings`로 브로드캐스트한다. 가로·세로 크기는 `BrowserWindow.setBounds()`로 즉시 반영하며,
   가로·세로는 숫자 입력과 슬라이더가 양방향으로 물려 있고(드래그 중 실시간 리사이즈), 가사 배경 불투명도·
@@ -773,11 +849,11 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
 들어간다 — 접었다 펴면 레일 상태로 돌아온다. 상태는 `settings.json`의 `layout`에 저장된다.
 
 - 레일에서는 이름이 보이지 않으므로 행의 `title`(툴팁)에 재생목록/곡 이름을 넣는다.
-- 재생목록 행의 재생 버튼만 `.pl-play`로 표시해 레일에서 **타일 위에 겹쳐** 보여준다(호버) — 중앙까지
-  최소화한 상태에서도 재생을 시작할 수 있어야 하기 때문. 나머지 버튼(셔플·수정·삭제)은 우클릭 메뉴로.
+- 재생목록 행의 재생 버튼만 `.pl-play`로 표시해 레일에서 **타일 위에 겹쳐** 보여준다(호버) — 재생목록을
+  열지 않고도(예전 중앙 최소화 중에도) 재생을 시작할 수 있어야 하기 때문. 나머지 버튼(셔플·수정·삭제)은 우클릭 메뉴로.
 - 현재 재생 중인 대기열 항목과 활성 재생목록은 타일에 포인트색 외곽선으로 표시한다.
-- 중앙 최소화(`body.center-min`)와 겹칠 때는 레일 패널이 좁은 폭을 유지하고 남는 폭을 반대쪽 패널이
-  가져간다(둘 다 레일이면 둘 다 좁게 둔다).
+- (v1.x) 중앙 최소화(`body.center-min`)와 겹칠 때는 레일 패널이 좁은 폭을 유지하고 남는 폭을 반대쪽 패널이
+  가져갔다(둘 다 레일이면 둘 다 좁게). v2.0.0에는 중앙 최소화가 없다 — 가운데는 늘 페이지가 채운다.
 
 ## 백그라운드 스로틀링 차단 (최소화해도 재생이 멈추지 않도록)
 
@@ -786,7 +862,7 @@ API 키 불필요 (페이지에 내장된 공개 키 사용).
 그다음 30초 동안 1회로 떨어졌고, 재생 상태가 `paused`로 굳어 진행 위치가 멈췄다. 앱은 곡 종료 감지(1초 폴링),
 직접 재생의 광고 스킵(100ms 인터벌), 가사 창으로 보내는 진행 위치(250ms)를 전부 타이머에 의존하므로
 "최소화하고 다른 프로그램을 쓰면 노래가 멈추는" 증상이 그대로 나타난다. 음소거 영상(가사 창 미러)은
-아예 일시정지된다. 그래서 `main.js` 최상단에서
+아예 일시정지된다. 그래서 `src/main/index.js` 최상단에서
 
 ```
 disable-background-timer-throttling / disable-renderer-backgrounding /
@@ -809,7 +885,8 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
 
 ## 가사 보기 (영상 위 오버레이)
 
-하단 재생 바의 가사 보기 버튼(책 버튼 옆)은 플레이어 영역 위에 `#lyrics-overlay`를 띄운다 — 오른쪽 84% 폭에
+하단 재생 바의 가사 보기 버튼(책 버튼 옆)은 영상 위에 `#lyrics-overlay`(`web/js/core/lyrics-view.js`)를 띄운다 — v2.0.0부터 영상은
+'지금 재생' 페이지에서만 보이므로 다른 페이지에서 누르면 먼저 '지금 재생'으로 이동해 켠다(홈의 지금 재생 카드 '가사'도 같다) — 오른쪽 84% 폭에
 전체 가사를 오른쪽 정렬로 세로 나열하고(한 줄은 꺾지 않고 한 줄로 — 그래도 넘치면 그 줄만 글씨를 줄여 맞춘다 `fitLyricLines`, v1.44.0), 현재 블록을 세로 중앙에 맞춰 `translateY` 전환으로 부드럽게 이동한다.
 현재 블록은 밝고 선명하게, 멀어질수록 옅고 흐리게(`d1`/`d2`/`d3`/`far` 클래스 — blur 필터), 원문은 크게·발음은
 작게·번역(마지막 보조 줄)은 중간 크기.
@@ -818,10 +895,10 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   시엔 `lyrics:data:get`으로 받아온다). 플로팅 창을 열지 않아도 main은 곡이 바뀔 때마다 가사를 찾아두므로
   오버레이만 켜도 즉시 표시된다. 진행 위치는 렌더러 자신이 발행하는 `lyricsPublishedState`를 마지막 갱신
   시각(`lyricsStateAt`)부터 보간한다(임베드 250ms, 직접 재생 1s 주기).
-- 하단 재생 바(추천 곡 버튼 옆)의 **가사 검색 / 가사 다시 찾기** 버튼으로 메인 창에서도 ALSong/LRCLIB 결과를
+- 영상 위 **가사 검색 / 가사 다시 찾기** 버튼(예전엔 하단 재생 바)으로 메인 창에서도 ALSong/LRCLIB 결과를
   골라 적용할 수 있다(`#lyrics-search-modal`, 플로팅 창의 검색과 같은 IPC).
 - 오버레이는 `pointer-events: none`이라 영상 클릭·유튜브 컨트롤을 가리지 않는다. z-index는 폴백 웹뷰와 같은
-  2(DOM 순서상 위)이고 곡 구성/검색 패널(3)보다 아래. 몰입 모드에서는 하단 재생 바가 사라지므로 왼쪽 아래에
+  2(DOM 순서상 위)(v1.x에선 곡 구성/검색 오버레이(3)보다 아래 — v2.0.0에선 둘 다 페이지). 몰입 모드에서는 하단 재생 바가 사라지므로 왼쪽 아래에
   썸네일·제목·아티스트·이전/일시정지/다음·경과 시간 블록(`#lyrics-overlay-info`)을 함께 그린다
   (일반 모드에서는 하단 바가 같은 정보를 보여주므로 숨김). 표시 여부는 저장하지 않는다.
 
@@ -845,7 +922,7 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
 
 ## 오디오 가드 · 이퀄라이저 · 플로팅 가사 배치 (2026-10-04)
 
-- **볼륨 누출 원천 차단 (`audio-guard.js`)**: 앱 볼륨 1에서도 곡이 바뀔 때 순간적으로 100% 소리가 났다(사용자 보고, 청력 위험).
+- **볼륨 누출 원천 차단 (`src/inject/audio-guard.js`, main 쪽은 `src/main/audio/guard.js`)**: 앱 볼륨 1에서도 곡이 바뀔 때 순간적으로 100% 소리가 났다(사용자 보고, 청력 위험).
   유튜브가 영상 시작 때 자기 저장 볼륨을 복원하는데, 앱의 모든 보정(`setVolume`, 100ms 인터벌, `volumechange` —
   이 이벤트도 큐에 들어가는 비동기다)은 이미 소리가 난 **뒤**에 돈다. 그래서 영상 요소의 `volume` setter 자체를
   가로채 `min(요청값, cap)`만 실제로 적용한다 — 쓰는 순간 동기적으로 잘리므로 틈이 없다. getter는 요청값을 돌려줘
@@ -873,7 +950,7 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
 메인 임베드·직접 재생 웹뷰만 지키고 있었고, **가드가 없는 소리 경로**가 남아 있었다.
 
 - **원인 — 미리 듣기(자동 싱크용 숨은 분석 임베드)**: 메인 창 안 화면 밖 iframe(`autoplay=1`, URL에 `ymp=analysis`)이었고,
-  가드는 이 프레임을 일부러 건너뛴다(소리를 받아야 하니까). 소리 받기 코드(analysis-capture.js — `createMediaElementSource`로
+  가드는 이 프레임을 일부러 건너뛴다(소리를 받아야 하니까). 소리 받기 코드(`src/inject/analysis-capture.js` — `createMediaElementSource`로
   요소 소리를 스피커 대신 그래프로 돌린다)는 main이 1초 주기 폴링으로 심는데, **그 전에 임베드가 유튜브 자체 음량으로 1배속
   자동 재생을 시작했다**. 실측(격리 인스턴스): 뜬 지 약 0.6초에 `paused=false · muted=false · volume 0.496`(앱 볼륨 무관),
   주입 전까지 계속. 미리 듣기는 곡이 바뀔 때와 **곡 중간**(지금 곡 싱크가 끝나면 다음 곡 미리 받기)에 시작되므로 "중간중간"과 맞다.
@@ -892,8 +969,9 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
 
 ## 가사 검색 재설계 · 발음 표기 · 싱크 없는 가사 (2026-10-04)
 
-- **검색 모듈 분리**: 가사 검색은 `lyrics-search.js`(Electron 비의존 순수 Node 모듈)로 옮겼다 — 실제 곡 묶음으로
-  반복 측정하기 위해서다. main.js는 `findLyricsForTrack`·`searchAllLyrics`·`resolveLyricCandidate` 등을 require한다.
+- **검색 모듈 분리**: 가사 검색은 `src/lib/lyrics-search.js`(Electron 비의존 순수 Node 모듈)로 옮겼다 — 실제 곡 묶음으로
+  반복 측정하기 위해서다(`test/lyrics-eval/`). main 쪽(`src/main/lyrics/manager.js`·`persist.js` 등)이 `findLyricsCandidates`·
+  `searchAllLyrics`·`resolveLyricCandidate`·`fetchLyricsByRef` 등을 require한다.
 - **불안정의 원인 1 — 알송 동시 요청**: 가사 본문 16건을 한꺼번에 요청했는데, 실측으로 동시 16개면 절반(16/32)이
   응답 없이 타임아웃되고 4개 이하면 0건이었다. 실패가 "가사 없음"으로 캐시되어 같은 곡이 찾아졌다 말았다 했다
   (아이리 칸나 - 최종화: 3번 중 2번 실패). 지금은 동시 4개 제한 + 최대 3회 재시도, 검색 중 요청이 끝내 실패하면
@@ -920,17 +998,22 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   플로팅 창은 위에서부터 나열하고 Alt+Z/X로 넘기며(게임 중엔 휠을 못 쓰므로), 메인 창 가사 보기는 그 영역만
   휠을 받아 스크롤한다. **본문만으로 자동 싱크를 맞추는 것은 포기했다**: 오디오가 교차 출처 유튜브 프레임 안에서
   재생 순간에만 흘러 미리 분석할 수 없고, 노래 음성 인식 정렬은 반주 때문에 부정확하며 CPU를 크게 쓴다(게임 프레임 요구와 충돌).
-- **외국어 가사 보강(`augmentForeignLyrics`)**: 한글이 없는 가사에 원문 아래 줄로 한글 발음·기계 번역을 붙인다.
-  설정 `foreignMode`: `pron`(원어+발음, 기본) | `pron+web` | `web` | `pron+tr` | `tr` | `off`(웹 번역은 아래 "웹 번역" 절). 영어(라틴 문자) 가사는 둘 다 하지 않는다.
+- **외국어 가사 보강(`augmentForeignLyrics`, `src/main/lyrics/foreign.js`)**: 한글이 없는 가사에 원문 아래 줄로 한글 발음·번역을 붙인다.
+  설정 `foreignMode`: `pron`(원어+발음) | `pron+web`(기본) | `web` | `off`(웹 번역은 아래 "웹 번역" 절). 영어(라틴 문자) 가사는 둘 다 하지 않는다.
+  내장 모델 번역 `pron+tr` | `tr`은 v2.0.0에서 없앴다 — 저장된 값은 `pron+web` / `web`으로 옮긴다(`LEGACY_FOREIGN_MODES`, `src/main/lyrics/settings.js`).
   발음은 `pronounce.js`: kuromoji(IPADIC) 형태소 분석의 발음 필드(조사 は/へ/を → 와/에/오, 장음 ー)를 가나→한글
   표로 옮기고 ン=ㄴ받침·ッ=ㅅ받침, 조사·조동사·접미사는 앞말에 붙여 어절 단위로 띄운다
   ("あの日見た花の名前を僕達はまだ知らない" → "아노히 미타 하나노 나마에오 보쿠타치와 마다 시라나이").
-  사전이 약 300MB를 써서 메인이 아니라 번역 워커 프로세스(IDLE 우선순위, 5분 유휴 종료)에서 돌린다 — 로드 0.5초,
-  곡당 수 밀리초. 기계 번역은 Windows 설치본 실측으로 로드 3.2초·줄당 0.5~1초·RSS 1.7GB이고, 사용자 PC 캐시에서
+  사전이 약 300MB를 써서 메인이 아니라 가사 워커 프로세스(`src/worker/lyrics-worker.js`, IDLE 우선순위, 5분 유휴 종료)에서 돌린다 — 로드 0.5초,
+  곡당 수 밀리초. (아래는 없앤 내장 기계 번역의 기록) 기계 번역은 Windows 설치본 실측으로 로드 3.2초·줄당 0.5~1초·RSS 1.7GB이고, 사용자 PC 캐시에서
   "나 나 나 …" 수백 번 반복 같은 고장 출력이 확인돼 생성 시 `repetition_penalty 1.3`·`no_repeat_ngram_size 3`·
   길이 상한을 걸고 후처리로 반복을 줄이며, 의성어 줄은 번역하지 않는다. 캐시는 `mt-cache-v3`(`{pron, ko, web}` — v2는 번역 잡이 겹쳐 뒤섞인 번역이 남아 폐기).
 
-## 번역 모델 교체: M2M100-418M → Tencent Hy-MT2-1.8B (2026-10-04)
+## 번역 모델 교체: M2M100-418M → Tencent Hy-MT2-1.8B (2026-10-04) — v2.0.0에서 제거
+
+> **v2.0.0에서 내장 모델 번역을 통째로 없앴다**(`node-llama-cpp` 의존성·`models/*.gguf`·워커의 번역 잡·설정 `pron+tr`/`tr`).
+> 웹 번역(아래)이 품질·속도 모두 나았고, 986MB 모델과 1.2GB RSS가 게임 프레임 요구와 맞지 않았다. 아래는 모델을 고른 기록이다 —
+> 다시 내장 번역을 검토할 때 참고.
 
 - **엔진**: transformers.js(ONNX) → **node-llama-cpp**(llama.cpp, GGUF). `mt-worker.js`가 `import('node-llama-cpp')`로
   `models/Hy-MT2-1.8B-IQ4_XS.gguf`(986MB)를 연다 — `getLlama({ gpu: false, build: 'never' })`: GPU는 게임과 다투지 않게 끄고,
@@ -949,12 +1032,12 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
 
 ## 웹 번역 (2026-10-04)
 
-- 표시 모드 `pron+web`(원어+발음+웹 번역) / `web`(원어+웹 번역)을 내장 모델 번역(`pron+tr` / `tr`)과 별도로 둔다.
+- 표시 모드 `pron+web`(원어+발음+웹 번역) / `web`(원어+웹 번역). (도입 때는 내장 모델 번역 `pron+tr` / `tr`과 별도로 뒀다 — v2.0.0부터 번역은 이것뿐.)
   유튜브 재생 자체가 온라인이라 네트워크 의존은 문제가 되지 않고, 품질·속도 모두 내장 모델보다 낫다.
 - **판정(정답 = 알송 사람 번역, J-pop 7곡 42줄 + 속어 곡 11줄을 직접 읽고 비교)**: Bing이 최상 —
   "写真なんて紙切れだ" → "사진 같은 건 종잇조각일 뿐", "あっと言わすぜ ユニバース" → "한순간에 놀라게 할 거야, 유니버스".
   구글은 빠르지만 오역이 잦고("溢れてやまない" → "넘치지 않는"), 내장 Hy-MT2-1.8B는 존댓말·직역 투에 속어에서 무너진다.
-- `web-translate.js`(Electron 비의존): Bing `www.bing.com/ttranslatev3` — 번역기 페이지에서 IG·IID·key·token·쿠키를
+- `src/lib/web-translate.js`(Electron 비의존): Bing `www.bing.com/ttranslatev3` — 번역기 페이지에서 IG·IID·key·token·쿠키를
   긁어 1시간 쓴다. 여러 줄을 `\n`으로 이어 보내 문맥을 살리지만 가끔 두 줄을 합쳐 줄 수가 어긋난다(61줄 → 58줄 실측)
   → 그 묶음을 반씩 나눠 다시, 4줄 미만까지 어긋나거나 Bing이 실패하면 구글 `translate-pa.googleapis.com/v1/translateHtml`
   (웹 번역 위젯 te_lib의 공개 키, 배열 입출력이라 줄이 절대 안 어긋남; HTML API라 `&<>` 이스케이프 + 엔터티 복원 —
@@ -962,17 +1045,17 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   요청 하나가 짧다 — 55줄 한 묶음이 7.4초 걸린 적이 있어 타임아웃은 15초), 같은 원문(후렴)은 한 번만 보낸다.
   막혀 있는 것: 구글 `translate.googleapis.com`(gtx) 429, MS Edge 번역 토큰 404(이 망에서 실측).
 - main(`augmentForeignLyrics`)에서 돈다 — 네트워크 대기뿐이라 CPU를 거의 쓰지 않아 워커가 필요 없다. 묶음이 끝날 때마다
-  화면에 반영, 모든 묶음이 성공했을 때만 캐시(`mt-cache-v3`의 `web`; 내장 모델 결과는 `ko`로 따로). 전부 실패하면
+  화면에 반영, 모든 묶음이 성공했을 때만 캐시(`mt-cache-v3`의 `web`; `ko`는 없앤 내장 모델 결과의 옛 칸). 전부 실패하면
   저장하지 않아 다음에 그 곡을 틀 때 다시 시도한다. **다음 곡 미리 찾기(`prefetchLyrics`)에서도 발음·웹 번역을 미리
-  붙인다**(실측: 곡 전환 0.5초 만에 번역 완성 상태). 내장 모델 번역은 지금 곡의 번역 잡을 취소시키므로 미리 하지 않는다.
+  붙인다**(실측: 곡 전환 0.5초 만에 번역 완성 상태). (내장 모델 번역은 지금 곡의 번역 잡을 취소시켜 미리 하지 않았다 — v2.0.0에서 제거.)
 - 보강 상태 표시 `augmented`: 끝난 보강만 모드 이름(`pron+web`), 덜 된 보강(곡이 바뀌어 취소, 웹 번역 일부 실패)은
   `pron+web…`. 곡 전환(`updateLyricsState`) 때 캐시된 가사의 `augmented`가 지금 모드와 다르면 다시 붙인다 — 예전엔 캐시에
   있는 곡은 이 경로를 안 타서 미리 찾은 외국어 곡에 발음이 안 붙고, 반쯤 된 번역이 그대로 남았다. `baseLyrics`는 원본으로
   돌릴 때 `augmented`도 지운다(남기면 '원어만'으로 돌린 곡이 그 모드로 돌아왔을 때 보강을 건너뛴다).
 - **'번역 결과' 표시**(사용자 요청: 찾은 한글 가사가 아니라 번역이면 제목 옆에 표시): main이 번역 줄이 하나라도 붙으면
-  `machineTranslated: true` + `translatedBy: 'web'|'model'`을 싣는다. 플로팅 창은 제목·가수 칩 옆 하늘색 칩
+  `machineTranslated: true` + `translatedBy: 'web'`(옛 `'model'`은 내장 모델 — 제거)을 싣는다. 플로팅 창은 제목·가수 칩 옆 하늘색 칩
   `#lyrics-tr-badge`, 메인 창 가사 보기는 몰입 모드면 왼쪽 아래 곡 정보 제목 옆(`#lo-tr-badge`, 영상 위라 어두운 바탕),
-  평소엔 하단 재생 바 제목 아래(`#np-tr-badge`, 가사 보기를 연 동안만). 툴팁에 웹 번역/내장 모델 구분.
+  평소엔 하단 재생 바 제목 아래(`#np-tr-badge`, 가사 보기를 연 동안만). 툴팁에 번역 출처.
 
 ## 텍스트 가사 + 자동 싱크 + 가사 저장소 (2026-10-04)
 
@@ -983,8 +1066,8 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
 탐색·연산·번역은 항상 실시간이어야 한다. 번역은 웹 번역(사용자 검증), 가사 선택은 "번역 유무"보다 "그 곡의 가사인지"가
 최우선이며, 잘 되면 싱크 가사도 더 엄격히(틀린 싱크 가사보다 텍스트 가사 + 자동 싱크).
 
-### 가사 출처 (lyrics-search.js `findLyricsCandidates`, lyrics-sources.js)
-- 기존: 알송(싱크·번역 포함 많음), LRCLIB(싱크/본문), NetEase(싱크). 추가: **Bugs**(한국 곡 — `player/lyrics/T/<트랙>`이
+### 가사 출처 (src/lib/lyrics-search.js `findLyricsCandidates`, src/lib/lyrics-sources.js)
+- 기존: 알송(싱크·번역 포함 많음), LRCLIB(싱크/본문), NetEase(싱크), Kugou(싱크 — v2.0.0, 아래 "가사 정확도·싱크 개선"). 추가: **Bugs**(한국 곡 — `player/lyrics/T/<트랙>`이
   싱크, `N/`이 본문), **utaten**(일본 — 후리가나 제거), **Genius**(머리말 `data-exclude-from-selection` 제거, 로마자·번역
   항목 제외), **영상 설명란 가사**(같은 영상이라 가장 믿을 만함 — `next` 응답의 attributedDescription).
 - 막혀 있던 곳: uta-net 403, vocaloidlyrics.fandom(api 410·페이지 403), atwiki 403, j-lyric 접속 불가, 유튜브 자막
@@ -1005,13 +1088,13 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   소리로 맞췄는데, 3시간 영상이면 창 수백 개를 인식하고도 노래 가사가 아니라 맞지도 않았다(사용자 지적: 42:17에 1:43:51
   줄이 떠 있었다). 예전 판이 트랙리스트를 텍스트 가사로 저장해 둔 곡은 `loadStoredLyrics`가 저장본을 버리고 다시 찾는다.
 
-### 소리 → 발음 → 정렬 (asr.js, lyrics-align.js — 가능성 검토 실측은 /root/asrtest)
-- 소리: 임베드 iframe·직접 재생 웹뷰 안의 오디오 가드(audio-guard.js "소리 받아 두기")가 요소를 Web Audio 그래프로
+### 소리 → 발음 → 정렬 (src/lib/asr.js, src/lib/lyrics-align.js — 가능성 검토 실측은 /root/asrtest)
+- 소리: 임베드 iframe·직접 재생 웹뷰 안의 오디오 가드(src/inject/audio-guard.js "소리 받아 두기")가 요소를 Web Audio 그래프로
   통과시키며 ScriptProcessor로 16kHz 모노를 쌓는다(출력은 0 — 소리에 섞이지 않음, 광고 중엔 안 받음, 청크마다 영상 시각·
   영상 id). **AudioContext는 기본 표본율** — 16kHz로 만든 컨텍스트는 이 환경에서 시계가 멈추고 영상까지 멈췄다(실측).
   main이 2초마다 `__ympCapTake()`로 가져온다(`pollCapture`). 소리는 재생되는 순간에만 흐르므로 첫 재생 중에 점진 계산한다.
 - 음성 인식: whisper.cpp `whisper-cli`(asr/win-x64 = 공식 b5130 whisper-bin-x64.zip, MSVC 런타임은 Windows 기본 것) +
-  `models/ggml-small-q8_0.bin`(264MB). 가사 워커(mt-worker.js)가 IDLE 우선순위 별도 프로세스로 띄운다(2스레드).
+  `models/ggml-small-q8_0.bin`(264MB). 가사 워커(`src/worker/lyrics-worker.js`, 예전 mt-worker.js)가 IDLE 우선순위 별도 프로세스로 띄운다(2스레드).
   모델 비교(145초 곡, 정답 싱크 대비): base 실패(들은 글자 96/1251), small-q8_0 4스레드 28초·줄 99% ±1초,
   large-v3-turbo 172초(4배 — 실시간 불가). **DTW 시각(`-dtw small -nfa`)이 핵심** — flash attention이 켜져 있으면 t_dtw가
   -1이다. DTW 전/후 ±1초: CLAN QUEEN 90→99%, 히미츠 화성침공 57→91%, ヨルシカ 千鳥 77→100%(고정 차이 보정 후),
@@ -1038,11 +1121,11 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   사이는 고르게, 마지막 맞춘 줄 뒤는 곡 끝까지 고르게(= 아직 안 들은 부분은 1차 대략 싱크). 보정 +250ms.
 - **"그 곡의 가사인지" 판정**: 4글자 이상 연속으로 맞은 글자만 센 일치율 — 맞는 가사 72~85%(보컬로이드 27~38%),
   다른 곡 가사 0~6%(실측). 들은 글자 150자 이상에서 30%↑ match, 12%↓ mismatch.
-- 일정(lyrics-sync.js `SyncEngine`): 30초 창·28초 간격(whisper는 30초 단위로 계산하므로), 창이 80% 차면 인식, 6초간 새 소리가
+- 일정(src/lib/lyrics-sync.js `SyncEngine`): 30초 창·28초 간격(whisper는 30초 단위로 계산하므로), 창이 80% 차면 인식, 6초간 새 소리가
   없으면 덜 찬 창도. 지금 곡 먼저, 곡이 바뀌어도 이전 곡의 남은 창은 뒤에서 마저(최대 3곡). 다 들으면 PCM은 버리고 들은
   글자만 남긴다. Windows 실측 30초 창 약 24초(2스레드) — 실시간을 따라가고, 밀리면 곡이 끝난 뒤 마저 한다.
 
-### 결과 적용 (main.js `applySyncResult`)
+### 결과 적용 (src/main/lyrics/activate.js `applySyncResult`)
 - 텍스트 가사: 창이 끝날 때마다 들은 구간까지 정밀 싱크('auto-partial' → 다 들으면 'auto').
 - 싱크 가사(DB): match면 줄 시각과 소리 시각의 차이를 본다 — 차이가 고르면(MAD ≤ 0.7초, |중앙값| ≥ 0.5초) 통째로 옮기고
   ('db-shifted', 실측: 千鳥 알송 +1.36초 — 뮤비 인트로·음원 버전 차이), 제각각이면(MAD > 1.5초) 소리 시각으로 바꾸고,
@@ -1052,10 +1135,10 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   ("소리와 맞는 가사를 찾지 못함"). 사용자가 직접 고른 가사는 바꾸지 않는다.
 - 사용자가 다른 가사를 고르면(검색 창) 이미 들은 글자로 즉시 다시 맞춘다 — 소리를 다시 듣지 않는다(실측 2.5초 만에 'auto').
 
-### 가사 저장소 (lyrics-store.js — userData/lyrics-store)
+### 가사 저장소 (src/lib/lyrics-store.js — userData/lyrics-store, main 쪽 연결은 src/main/lyrics/persist.js)
 - **v1.44.0 — 본문이 아니라 연결 정보(v2)**: `<videoId>.json` = `ref`(출처·id·곡명·가수·싱크 종류 — 본문 없음) + `n`·`sig`(줄 수·줄 글자
   지문) + `times`(줄 시각 — 소리로 맞춘 싱크·옮긴 시각) + 들은 글자(`doneWindows`). 다음 재생 때는 검색 없이 그 출처에서 그 가사만
-  받아(`fetchLyricsByRef` — 알송 GetLyricByID2, LRCLIB /api/get, NetEase song/lyric, Bugs·utaten·Genius·uta5 페이지, 설명란) 지문이
+  받아(`fetchLyricsByRef` — 알송 GetLyricByID2, LRCLIB /api/get, NetEase song/lyric, Kugou(곡 hash, v2.0.0), Bugs·utaten·Genius·uta5 페이지, 설명란 — 다시 받을 수 있는 출처 `REFETCHABLE`) 지문이
   같으면 시각을 입힌다. 그동안 창은 **'가사 연결 중'**(검색 중 '가사를 찾는 중'과 구분 — `shownLyricsData`의 `{connecting}` 자리표시).
   받은 본문이 다르면(출처에서 고쳐짐) 연결 정보를 버리고 새로 찾고, 못 받으면(네트워크) 저장본은 두고 이번엔 검색. 직접 붙여넣은 가사만
   `inline`으로 본문을 둔다. 발음·번역은 저장하지 않는다(mt-cache-v3). 예전 v1 파일은 시작 8초 뒤 배경에서 v2로 줄인다(`migrate`).
@@ -1090,7 +1173,7 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
 - (예전) 플레이어 오른쪽 위(전체화면에선 ✕ 왼쪽), 마우스를 움직일 때만 1.8초(전체화면은 커서 폴링으로 움직임 감지).
   플로팅 창에는 띄우지 않는다. 예: "싱크 가사 (NetEase) · 웹 번역 / 원본 싱크 · 소리로 확인됨",
   "텍스트 가사 (utaten) · 웹 번역 / 자동 싱크 계산 중 45%", "싱크 가사 (알송) · 번역 포함 / 원본 싱크 · 소리로 +1.4초 보정 · 저장됨".
-- 설정 `autoSync`(기본 켬, 디자인 설정·플로팅 설정 팝업) — 끄면 대략 싱크만. `foreignMode` 기본값을 pron+web으로
+- 설정 `autoSync`(기본 켬, 설정 페이지·플로팅 설정 팝업) — 끄면 대략 싱크만. `foreignMode` 기본값을 pron+web으로
   바꿨다(예전 기본값 'pron'을 그대로 가진 설정만 1회 이전, `foreignModeV: 2`).
 
 ### 자동 싱크 가속 + 중간 단계 예측 (v1.35.0 — 사용자 피드백: "싱크 완성도는 사람이 만든 것보다 좋지만 곡이 끝나도록 연산이 안 끝난다")
@@ -1127,6 +1210,28 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
 - 측정(사용자 재생목록 0~180번, v2 경로): 172/180 찾음(95.6%), 중간값 1.3초·90% 4.7초. 예전에 못 찾은 10곡 중 9곡을 찾음
   (Pop & Cute는 NetEase 싱크), 텍스트뿐이던 3곡은 싱크 가사로.
 
+### 가사 정확도·싱크 개선 (v2.0.0, 2026-12-01 — 실측 258곡)
+- **측정 방법**: `test/lyrics-eval/eval-store.js` — 사용자 PC 가사 저장소에 남은 **들은 글자**(자동 싱크가 기록한 음성 인식 결과)로
+  채점한다(소리를 다시 듣지 않고 "그 곡의 가사인지"·줄 시각 오차를 잼). `eval-align.js`(정렬만), `http-cache.js`(출처 응답 캐시 —
+  같은 입력을 반복해도 요청이 안 나가 요청 제한에 안 걸림), `yt-card.js`(유튜브 음악 카드). 결과: **OK 74% → 77%, WRONG 28 → 23,
+  0.5초 이내 줄 64 → 145**.
+- **새 싱크 출처 Kugou(酷狗)**: 중국 음원 서비스지만 일본·한국 곡(보컬로이드·애니·K-pop)의 사람이 맞춘 싱크 가사가 많고 곡 길이를
+  준다(키·로그인 없는 데스크톱 클라이언트 엔드포인트). 가수+곡명 키워드로 곡을 찾아 채택 기준을 통과한 상위 2곡만 가사를 받는다
+  (`fetchKugouCandidates`, 곡 hash → 가사 후보 → base64 LRC). 가사 맨 앞에 전주 구간에 박아 둔 "곡명 - 가수"·"词：…"·"曲：…"
+  머리줄은 떼어 낸다. 저장소 연결 정보로 다시 받을 수 있다(`REFETCHABLE`에 `kugou`). QQ Music(같은 TME 계열, 가사 목록이 대부분
+  겹침)은 검색 10번 남짓이면 빈 결과(code 2001)로 막혀 뺐다.
+- **출처별 싱크 앞당김 보정 `SOURCE_LEAD_MS`** = 알송 600 · NetEase 450 · LRCLIB 400 · Kugou 350ms(`leadFix` → 후보에 `leadFixMs`,
+  줄 시각에 더함; 싱크 없는 가사·설명란 타임라인 제외). 사람이 맞춘 싱크 가사는 노래 시작보다 일찍 찍혀 있다(가라오케 관례) —
+  들은 글자로 잰 줄 시작 시각(앱 자동 싱크와 같은 계산: 정렬 + SYNC_CAL 250ms) 대비 등록본 차이의 중앙값: 알송 +690ms(97곡,
+  p25 450 / p75 1090), NetEase +520(14곡), LRCLIB +460(13곡), Kugou +390(13곡). 공식 음원(…- Topic) 영상에서도 +370~590ms라
+  영상 전주 길이 탓이 아니다. 중앙값보다 조금 작게 잡았다 — 늦게 뜨는 것이 일찍 뜨는 것보다 거슬린다. 자동 싱크(소리)가 돌면 그
+  결과가 이 값을 덮어쓴다(main은 남은 차이만 보고 옮긴다). Bugs는 표본이 없어 그대로.
+- **더 엄격한 채택**: ① 가수 칸이 빈 유튜브 음악 카드는 곡 카드가 아니다(인물·게임 카드 — "도쿄 마나카"가 곡명으로 쓰여 다른 곡
+  가사가 '제목 일치'로 채택됐다) → 무시. ② 가수 부분 일치는 짧은 쪽이 두 글자 이상이고 긴 쪽의 1/4 이상일 때만("k"·"d" 같은
+  쓰레기 가수 칸이 "みきとp mikitop"에 들어 있다고 일치로 받던 문제). ③ 반주·오프보컬·노래방 등록본(`INSTRUMENTAL_RE` —
+  instrumental·inst.·off vocal·karaoke·カラオケ·伴奏·纯音乐·반주)은 우리 제목에 그 표기가 없으면 거부. ④ iTunes 곡 확인 판정 강화.
+  ⑤ 제목 정제: 구분자 뒤 따옴표가 문장 속 인용이면 곡명으로 잡지 않는다("… / Isn’t it “A”" → 곡명 "A" 오인).
+
 ## 자원 사용 줄이기 — 게임 프레임 저하 (v1.39.0~v1.40.1, 2026-10-05)
 
 사용자 보고: "앱이 자원을 꽤 먹어서 게임 같은 다른 프로세스에서 프레임 드랍이 난다"(DJMAX RESPECT V 실행 중, 플로팅 창을
@@ -1155,9 +1260,10 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
    **함정**: `movie_player.setPlaybackQualityRange()`는 고른 화질을 localStorage `yt-player-quality`(유튜브 프레임 공통, 1년)에
    저장해 **메인 창 영상까지 240p로 떨어뜨린다**(실측). 그 프레임 안에서만 `Storage.prototype.setItem`의 그 키를 막는다.
    곡이 바뀌면 화질이 자동으로 돌아가므로 `loadedmetadata`(캡처 단계)에서 다시 건다.
-   **메인 창 영상 최소화 중(v1.48.0)**: 폭 0인 임베드에도 유튜브는 480p(`large`)를 받았다 — 실측(곡별 실제 받은 양 ÷ 받은 재생
-   시간): 396·611·770kbps. 렌더러 `applyLayout()`이 `layout.centerMin && !immersive`일 때 `embed:quality` IPC로 'tiny'를
-   보내고 main(`mainEmbedQuality`, `capMainEmbed`)이 메인 창 임베드에 같은 스니펫을 건다(새 iframe·곡마다 다시) →
+   **메인 창 영상이 안 보이는 동안(v1.48.0 영상 최소화, v2.0.0 `body.video-hidden`)**: 폭 0인 임베드에도 유튜브는 480p(`large`)를 받았다 — 실측(곡별 실제 받은 양 ÷ 받은 재생
+   시간): 396·611·770kbps. 렌더러 `applyLayout()`(core/layout.js)이 영상이 접혀 있을 때(v2.0.0: `!videoVisible()` — '지금 재생'도
+   전체화면도 아님; v1.48.0: `layout.centerMin && !immersive`) `embed:quality` IPC로 'tiny'를
+   보내고 main(`src/main/embed.js` `mainEmbedQuality`, `capMainEmbed`)이 메인 창 임베드에 같은 스니펫을 건다(새 iframe·곡마다 다시) →
    157·204·209kbps(시간당 약 70~95MB, 이전 180~350MB). 다시 보이면 `null` → 스니펫이 `setPlaybackQualityRange('auto','auto')`로
    풀어 유튜브 자동 화질(656px 플레이어 → medium)로 돌아온다. 소리만 받기는 임베드 플레이어로는 불가(화질 하한 144p, SABR가
    영상·소리를 함께 받음) — 소리 스트림을 직접 받는 건 "미디어를 내려받지 않는다" 원칙에 어긋나 하지 않는다. 직접 재생(워치페이지)
@@ -1223,7 +1329,7 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   첫 트랙을 쓰면 다음 곡부터 무음을 받는다. `addtrack`/`removetrack`마다 마지막 live 트랙으로 다시 잇는다.
 - **시각 보정 `CAPTURE_LAG = 0.06`**: 복사본이 예전 경로보다 약 60ms 늦게 온다(클릭 신호로 청크 시각 오차 측정 — Windows 예전 +27ms
   / 새 경로 −36ms, 리눅스 ≈0 / −44~−93ms). 청크 시각에 더해 자동 싱크 결과를 예전과 같게 맞췄다(보정 후 Windows +24~+44ms).
-- 미리 듣기 창(analysis-capture.js)은 여전히 `createMediaElementSource`를 쓰지만 숨은 음소거 창이라 사용자 소리와 무관하다.
+- 미리 듣기 창(src/inject/analysis-capture.js)은 여전히 `createMediaElementSource`를 쓰지만 숨은 음소거 창이라 사용자 소리와 무관하다.
 
 ## 진행 시간은 흐르는데 소리만 안 나던 문제 — 오디오 출력 자동 복구 (v1.46.1, 2026-10-16)
 
@@ -1240,16 +1346,16 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   2. 장치 정보 조회가 실패하면(Windows `GetPreferredOutputStreamParameters` → 무효 파라미터) 렌더러가 **처음부터 가짜 형식**으로
      스트림을 만든다(`AuthorizationCompleted … format: FAKE`). 형식이 스트림 수명 동안 고정이라 미디어를 다시 열어야(다음 곡) 풀린다.
   `webContents.isCurrentlyAudible()`은 가짜 출력이어도 true다(전원 측정이 장치 앞단) — 앱이 이 상태를 알 방법은 아래 기록뿐이다.
-- **감지원**: main.js가 `enable-logging=file`, `log-file=userData/chromium-audio.log`, `log-level=1`, `vmodule=media_stream_manager=1`을
+- **감지원**: main(`src/main/audio/recovery.js` `enableChromiumAudioLog`, 시작점 `src/main/index.js`에서 ready 전에 호출)이 `enable-logging=file`, `log-file=userData/chromium-audio.log`, `log-level=1`, `vmodule=media_stream_manager=1`을
   appendSwitch로 켠다 — 릴리스에서도 오디오 스트림 수명 기록(`AOC::`·`AMB::`·`WAOS::`)이 파일에 남는다(Windows 숨은 시험 앱으로
   확인: `AMB::MakeAudioOutputStream({…format: PCM_LOW_LATENCY…48000/480`, WASAPI 열기 과정). 대체 흔적은
   `AMB::MakeAudioOutputStream(… format: FAKE` — 장치 실패 뒤 대체 경로에서만 기록된다(게이트·미리 듣기 창의 음소거 스트림은
   `DoNothing` 로그 콜백이라 안 남는다 — 장치가 멀쩡하면 7곡·게이트 토글 33회 동안 0회). 크로미움은 이어 쓰므로 시작 시 10MB 넘으면
   `.old`로, 실행 중 20MB 넘으면 비운다(Windows에서 열린 채 비우기 확인).
-- **복구(main `checkAudioLog` 2초마다 → `resetAudioOutputIfNeeded`)**: 흔적을 보면 메인 창을 `setAudioMuted` 6초, 렌더러는 같은 시간
+- **복구(main `src/main/audio/recovery.js` `checkAudioLog` 2초마다 → `resetAudioOutputIfNeeded`)**: 흔적을 보면 메인 창을 `setAudioMuted` 6초, 렌더러는 같은 시간
   직접 재생 웹뷰를 막는다(`audio:reset` — 그동안 오디오 게이트가 열려도 미룬다). 음소거는 스트림을 기록 없는 별도 가짜 경로로 옮기므로
   고정된 스트림이 모두 닫히고, 5초 뒤 고정이 풀린 상태에서 음소거를 풀면 실제 장치로 다시 연다(갈래 1 — 재현·Windows 실측). 이어
-  렌더러가 **지금 곡을 같은 위치에서 다시 연다**(`reopenCurrentTrack`: 임베드 `loadVideoById({videoId, startSeconds})`, 정지 중이면
+  렌더러가 **지금 곡을 같은 위치에서 다시 연다**(`reopenCurrentTrack`, web/js/core/queue.js: 임베드 `loadVideoById({videoId, startSeconds})`, 정지 중이면
   `cue`; 직접 재생은 페이지 안 `movie_player.loadVideoById(id, t)` — 워치페이지를 새로 열면 시작 대기가 다시 생긴다) → 장치 형식을
   새로 받는다(갈래 2). 다시 연 뒤 4초 안에 또 흔적이 보이면 실패로 보고 20초 → 40초 → … 최대 5분 간격으로 **새 흔적이 없어도**
   다시 시도한다(고정된 스트림은 새 물리 스트림을 안 만들어 흔적이 다시 안 남을 수 있다). 결과는 `audio-diag.log`에
@@ -1258,7 +1364,7 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
   ALSA `null`)으로. 소실 중 재설정 → 실패 기록·간격 늘림, 복귀 뒤 다음 재설정에서 `PCM_LOW_LATENCY` 성공·`ok:true`. 주의: `null`
   장치는 시간 맞춤이 없어 재생 시계가 약 20배속으로 달린다 — 위치·곡 끝 판정은 이 환경에서 보면 안 된다. 다시 열기의 위치 유지는
   실시간 가짜 출력 환경(`launch.sh`, 장치 없음)에서 확인: 임베드 3회·직접 재생 3회 모두 같은 위치에서 이어짐, 임베드 오류·곡 건너뜀 0.
-- **함께 고친 것 — 영상 최소화 중 광고 건너뛰기 불가**: `#content` 폭 0이면 직접 재생 웹뷰의 화면 폭도 0이라 유튜브가 건너뛰기 버튼을
+- **함께 고친 것 — 영상 최소화 중 광고 건너뛰기 불가**(v2.0.0에서는 영상이 안 보이는 `body.video-hidden` 동안 같은 처리): `#content` 폭 0이면 직접 재생 웹뷰의 화면 폭도 0이라 유튜브가 건너뛰기 버튼을
   크기 0으로 그려 `__skipRect`가 안 생겼다 → 네트워크 제거를 빠져나온 광고가 끝까지 무음으로 돌았다(진행 시간은 광고 시간으로 흐름).
   최소화 중엔 웹뷰만 `position: fixed` 640×360·투명·`z-index: -1`로 그려 둔다 → 실제 광고에서 5초 뒤 건너뛰기 클릭 확인. 광고로 소리를
   막는 동안 하단 배지는 '직접 재생 · 광고 중(소리 꺼 둠)'.
