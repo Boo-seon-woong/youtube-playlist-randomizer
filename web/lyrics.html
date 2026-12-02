@@ -14,9 +14,10 @@
     <div id="lyrics-flash" hidden></div>
     <section id="lyrics-card" aria-live="polite">
       <div id="lyrics-side">
-        <div id="lyrics-cover-box" title="끌어서 창 이동 · 누르면 끄기(오른쪽 위 ＋ 왼쪽 영상으로 다시 켜기)">
+        <div id="lyrics-cover-box" title="끌어서 창 이동">
           <img id="lyrics-cover" alt="" />
           <div id="lyrics-video-wrap" hidden><div id="lyrics-video"></div><div id="lyrics-video-shield"></div></div>
+          <button id="lyrics-hide-cover" class="hide-part" title="왼쪽 영상 끄기 (오른쪽 위 ＋ 왼쪽 영상으로 다시 켜기)" aria-label="왼쪽 영상 끄기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
         </div>
         <div id="lyrics-progress-row">
           <span id="lyrics-elapsed">0:00</span>
@@ -24,9 +25,9 @@
           <span id="lyrics-duration">0:00</span>
         </div>
         <div id="lyrics-playback-controls">
-          <button id="lyrics-previous" title="이전 곡" aria-label="이전 곡">◀|</button>
-          <button id="lyrics-pause" title="일시정지" aria-label="일시정지">Ⅱ</button>
-          <button id="lyrics-next" title="다음 곡" aria-label="다음 곡">|▶</button>
+          <button id="lyrics-previous" title="이전 곡" aria-label="이전 곡"><svg viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M19 5 9 12l10 7V5z"/></svg></button>
+          <button id="lyrics-pause" title="일시정지" aria-label="일시정지"><svg class="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg><svg class="i-play" viewBox="0 0 24 24" hidden><path d="M7 5l12 7-12 7V5z"/></svg></button>
+          <button id="lyrics-next" title="다음 곡" aria-label="다음 곡"><svg viewBox="0 0 24 24"><path d="M18 5v14"/><path d="M5 5l10 7-10 7V5z"/></svg></button>
           <button id="lyrics-volume" title="볼륨" aria-label="볼륨"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
         </div>
         <div id="lyrics-volume-pop" hidden>
@@ -41,7 +42,10 @@
           <span id="lyrics-tr-badge" class="lyric-chip" hidden>번역 결과</span>
           <span id="lyrics-plain-badge" class="lyric-chip" hidden>싱크 없음 · Alt+Z/X</span>
         </div>
-        <div id="lyrics-lines" title="누르면 가사 끄기(오른쪽 위 ＋ 가사로 다시 켜기)"></div>
+        <div id="lyrics-lines-wrap">
+          <div id="lyrics-lines"></div>
+          <button id="lyrics-hide-lines" class="hide-part" title="가사 끄기 (오른쪽 위 ＋ 가사로 다시 켜기)" aria-label="가사 끄기"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </div>
         <!-- 왼쪽 사각형을 끄면 재생바·컨트롤이 여기로 옮겨 온다 (가사 아래 한 줄) -->
         <div id="lyrics-foot"></div>
       </div>

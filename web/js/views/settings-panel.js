@@ -47,6 +47,7 @@ const lsRangeInputs = {
 const lsSelects = {
   coverMode: document.getElementById('ls-cover-mode'),
   videoFit: document.getElementById('ls-video-fit'),
+  lyricsBackdrop: document.getElementById('ls-lyrics-backdrop'),
   fontFamily: document.getElementById('ls-font-family'),
   foreignMode: document.getElementById('ls-foreign-mode'),
 };

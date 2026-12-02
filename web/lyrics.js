@@ -4,7 +4,7 @@ let lyricsSettings = {
   width: 760, height: 240, backgroundOpacity: 94, uiOpacity: 100, fontSize: 16,
   showProgressBar: true, showPlaybackControls: true,
   showPreviousButton: true, showPauseButton: true, showNextButton: true, showVolumeButton: true, showLyrics: true, machineTranslate: true, foreignMode: 'pron',
-  showTrackInfo: true, coverMode: 'video', videoFit: 'cover', fontFamily: 'default', showStatus: true, alwaysOnTop: true, clickThrough: false,
+  showTrackInfo: true, coverMode: 'video', videoFit: 'cover', lyricsBackdrop: 'chips', fontFamily: 'default', showStatus: true, alwaysOnTop: true, clickThrough: false,
 };
 
 // 가사 글꼴 후보 (main의 LYRIC_FONTS와 같은 키) — 웹폰트가 안 받아지면 시스템 글꼴로 대체
@@ -31,6 +31,7 @@ const title = document.getElementById('lyrics-title');
 const artist = document.getElementById('lyrics-artist');
 const trBadge = document.getElementById('lyrics-tr-badge');
 const linesEl = document.getElementById('lyrics-lines');
+const linesWrap = document.getElementById('lyrics-lines-wrap');
 const footEl = document.getElementById('lyrics-foot');
 const gripEl = document.getElementById('lyrics-grip');
 const restoreCover = document.getElementById('lyrics-restore-cover');
@@ -44,6 +45,8 @@ const progressFill = document.getElementById('lyrics-progress-fill');
 const playbackControls = document.getElementById('lyrics-playback-controls');
 const previousButton = document.getElementById('lyrics-previous');
 const pauseButton = document.getElementById('lyrics-pause');
+const pauseIcon = pauseButton.querySelector('.i-pause');
+const playIcon = pauseButton.querySelector('.i-play');
 const nextButton = document.getElementById('lyrics-next');
 const volumeButton = document.getElementById('lyrics-volume');
 const volumePop = document.getElementById('lyrics-volume-pop');
@@ -76,7 +79,7 @@ function applyLyricsSettings(next) {
   const wasLocked = lyricsSettings.clickThrough;
   lyricsSettings = { ...lyricsSettings, ...(next || {}) };
   if (lockStateKnown && lyricsSettings.clickThrough !== wasLocked) {
-    flashMessage(lyricsSettings.clickThrough ? '🔒 클릭 비활성화' : '🔓 클릭 활성화 · 영상·가사를 누르면 끄기 · 꺼 둔 것은 오른쪽 위에서 켜기');
+    flashMessage(lyricsSettings.clickThrough ? '🔒 클릭 비활성화' : '🔓 클릭 활성화 · 커서를 올리면 ✕로 끄기 · 꺼 둔 것은 오른쪽 위에서 켜기');
   }
   if (lyricsSettings.clickThrough) document.body.classList.remove('hover'); // 잠기면 마우스가 안 들어와 leave도 안 온다
   lockStateKnown = true;
@@ -103,18 +106,21 @@ function applyLyricsSettings(next) {
   // 가사를 꺼도 곡 정보(제목·아티스트)는 남는다 — 남은 요소는 세로 가운데로 모은다(no-lines)
   const trackEl = document.getElementById('lyrics-track');
   trackEl.hidden = !lyricsSettings.showTrackInfo;
-  linesEl.hidden = !lyricsSettings.showLyrics;
+  linesWrap.hidden = !lyricsSettings.showLyrics;
+  document.body.classList.toggle('backdrop-panel', lyricsSettings.lyricsBackdrop === 'panel');
   restoreCover.hidden = lyricsSettings.coverMode !== 'none';
   restoreLines.hidden = lyricsSettings.showLyrics;
-  document.body.classList.toggle('no-lines', linesEl.hidden);
+  document.body.classList.toggle('no-lines', linesWrap.hidden);
   const footEmpty = !stacked || (progressRow.hidden && playbackControls.hidden);
-  document.getElementById('lyrics-body').hidden = trackEl.hidden && linesEl.hidden && footEmpty;
+  document.getElementById('lyrics-body').hidden = trackEl.hidden && linesWrap.hidden && footEmpty;
   // 잠금(클릭 통과) 중에는 눌리지 않는 버튼을 아예 감춰 눌러도 되는 것처럼 보이지 않게 한다
   document.body.classList.toggle('locked', !!lyricsSettings.clickThrough);
   // 왼쪽 열: 사각형(앨범/영상)은 창 높이에서 여백·재생바·컨트롤 높이를 뺀 크기 (예시 디자인처럼 세로를 꽉 채움)
   // — 창 크기 제한을 넓히면서 고정 상한(220) 대신 가로의 절반까지로 묶는다(가사 자리를 남기게)
+  // 잠금 중엔 컨트롤이 빠지고 재생바가 얇은 선(6px)이 되니 그만큼 사각형이 커진다(lyrics.css body.locked)
+  const locked = !!lyricsSettings.clickThrough;
   const coverSize = Math.max(32, Math.min(Math.round(lyricsSettings.width / 2),
-    lyricsSettings.height - 16 - (progressRow.hidden ? 0 : 22) - (playbackControls.hidden ? 0 : 34)));
+    lyricsSettings.height - 16 - (progressRow.hidden ? 0 : locked ? 12 : 22) - (playbackControls.hidden || locked ? 0 : 34)));
   document.documentElement.style.setProperty('--cover-size', `${coverSize}px`);
   coverBox.hidden = lyricsSettings.coverMode === 'none';
   sideEl.hidden = stacked || (coverBox.hidden && progressRow.hidden && playbackControls.hidden);
@@ -299,7 +305,10 @@ function render() {
   const shown = Math.floor(progress / 1000) * 1000;
   const width = playback.duration > 0 ? `${Math.min(100, Math.max(0, shown / playback.duration * 100)).toFixed(2)}%` : '0%';
   if (width !== progressWidth) { progressWidth = width; progressFill.style.width = width; }
-  setText(pauseButton, playback.status === 'playing' ? 'Ⅱ' : '▶');
+  // SVG 요소엔 .hidden 속성이 없다 — hidden 특성(attribute)을 직접 바꾼다
+  const playing = playback.status === 'playing';
+  if (pauseIcon.hasAttribute('hidden') === playing) pauseIcon.toggleAttribute('hidden', !playing);
+  if (playIcon.hasAttribute('hidden') !== playing) playIcon.toggleAttribute('hidden', playing);
   setTitle(pauseButton, playback.status === 'playing' ? '일시정지' : '재생');
   if (!volumeDragging) {
     const volume = String(Math.round(playback.volume));
@@ -374,6 +383,9 @@ function renderLines(index) {
       : lyricData ? null : (playback.status === 'idle' ? null : '가사를 찾는 중…')) : null;
   const key = `${lyricDataVersion}|${index}|${k}|${note}`;
   if (key === linesKey) return;
+  // 다음 줄로 한 칸 넘어갈 때만: 바로 아래에 있던 줄이 가운데로 올라오는 것처럼 보이게 한다(아래 slideLines)
+  const step = linesKey === `${lyricDataVersion}|${index - 1}|${k}|${note}` && hasLines && linesEl.children[k + 1];
+  const fromTop = step ? linesEl.children[k + 1].getBoundingClientRect().top : 0;
   linesKey = key;
   linesEl.replaceChildren();
   if (!hasLines) {
@@ -402,6 +414,17 @@ function renderLines(index) {
       el.style.setProperty('--far', String(Math.max(0.28, 1 - (dist - 1) * 0.16)));
     }
     linesEl.append(el);
+  }
+  if (step) slideLines(fromTop - linesEl.children[k].getBoundingClientRect().top);
+}
+
+// 줄이 바뀔 때 블록이 한 번에 바뀌면 눈이 현재 줄을 다시 찾아야 한다 — 새 배치를 그린 뒤 전체를 옛 자리(한 칸 아래)에서
+// 0.2초 동안 제자리로 올린다. transform 애니메이션이라 합성기(GPU)만 일하고 레이아웃·다시 그리기는 없다.
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+function slideLines(shift) {
+  if (!shift || Math.abs(shift) > linesEl.clientHeight || reduceMotion.matches || !windowShown) return;
+  for (const el of linesEl.children) {
+    el.animate([{ transform: `translateY(${shift}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
   }
 }
 
@@ -587,23 +610,20 @@ window.lyricsOverlay.getTheme().then(applyAppTheme).catch(() => {});
 
 // 클릭 활성화 상태에서 커서가 창 위에 있으면 창 경계 테두리를 보여 준다(창 전체가 마우스를 받으므로 어디까지가 창인지)
 document.documentElement.addEventListener('mouseenter', () => { if (!lyricsSettings.clickThrough) document.body.classList.add('hover'); });
-document.documentElement.addEventListener('mouseleave', () => document.body.classList.remove('hover'));
+document.documentElement.addEventListener('mouseleave', () => {
+  document.body.classList.remove('hover');
+  if (!volumeDragging) closeVolumePop(); // 볼륨 버튼(컨트롤)이 사라지면 팝오버도 닫는다
+});
 document.addEventListener('mousemove', () => { if (!lyricsSettings.clickThrough) document.body.classList.add('hover'); }, { passive: true });
 
-// 켜고 끄기(마우스): 클릭 활성화 상태에서 왼쪽 사각형(영상)이나 가사를 누르면 그것을 끈다. 꺼 둔 것은 커서가 창 위에 있는
-// 동안만 오른쪽 위에 반투명한 이름 버튼(＋ 왼쪽 영상 / ＋ 가사)으로 보이고, 누르면 다시 켠다. 곡 제목·재생바는 대상이 아니다.
-// 왼쪽 사각형은 창 이동 손잡이이기도 해서, 누른 채 거의 움직이지 않고 뗐을 때만 '클릭'으로 본다.
+// 켜고 끄기(마우스): 클릭 활성화 상태에서 커서가 창 위에 있으면 왼쪽 사각형·가사 모서리에 작은 ✕가 떠 누르면 그것을 끈다.
+// 꺼 둔 것은 같은 동안 오른쪽 위에 반투명한 이름 버튼(＋ 왼쪽 영상 / ＋ 가사)으로 보이고, 누르면 다시 켠다.
+// 예전엔 영역 자체를 누르면 꺼졌다 — 왼쪽 사각형은 창 이동 손잡이이기도 해서 옮기려다 끄는 일이 잦았다(4px 판정).
 const setPart = (patch) => window.lyricsOverlay.saveSettings(patch).catch(() => {});
-let coverPress = null;
-coverBox.addEventListener('pointerdown', (e) => { coverPress = e.button === 0 ? { x: e.screenX, y: e.screenY, at: Date.now() } : null; });
-coverBox.addEventListener('pointerup', (e) => {
-  const p = coverPress;
-  coverPress = null;
-  if (!p || lyricsSettings.clickThrough) return;
-  if (Math.hypot(e.screenX - p.x, e.screenY - p.y) > 4 || Date.now() - p.at > 500) return; // 끌어서 창을 옮긴 것
-  setPart({ coverMode: 'none' });
-});
-linesEl.addEventListener('click', () => { if (!lyricsSettings.clickThrough) setPart({ showLyrics: false }); });
+const hideCover = document.getElementById('lyrics-hide-cover');
+hideCover.addEventListener('pointerdown', (e) => e.stopPropagation()); // 손잡이(사각형)의 창 이동이 시작되지 않게
+hideCover.addEventListener('click', () => setPart({ coverMode: 'none' }));
+document.getElementById('lyrics-hide-lines').addEventListener('click', () => setPart({ showLyrics: false }));
 restoreCover.addEventListener('click', () => setPart({ coverMode: 'video' }));
 restoreLines.addEventListener('click', () => setPart({ showLyrics: true }));
 

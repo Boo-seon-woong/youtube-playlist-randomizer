@@ -33,6 +33,8 @@ const DEFAULT_LYRICS_SETTINGS = {
   // 왼쪽 사각형: 'none' | 'video'(영상 작게 — 음소거 미러 임베드). 앨범 이미지 모드('art')는 없앴다(사용자 지시, 2026-10-13):
   // 임베드로 틀 수 있으면 늘 미니 영상, 임베드가 막힌 곡만 썸네일로 대신한다
   coverMode: 'video',
+  // 가사 배경: 'chips'(줄마다 칩) | 'panel'(가사 전체 뒤에 하나로 이어진 반투명 판, 위아래는 흐리게)
+  lyricsBackdrop: 'chips',
   videoFit: 'cover', // 영상 맞춤: 'cover'(상하 기준으로 채우고 좌우는 잘림) | 'contain'(전체가 보이도록)
   fontFamily: 'default', // 가사 글꼴 (LYRIC_FONTS 키)
   showStatus: true,
@@ -43,6 +45,7 @@ const COVER_MODES = ['none', 'video'];
 const FOREIGN_MODES = ['pron', 'pron+web', 'web', 'off'];
 const LEGACY_FOREIGN_MODES = { 'pron+tr': 'pron+web', tr: 'web' }; // 없앤 내장 모델 번역 → 웹 번역
 const VIDEO_FITS = ['cover', 'contain'];
+const LYRICS_BACKDROPS = ['chips', 'panel'];
 // 가사 글꼴 후보 — 웹폰트(Google Fonts)라 오프라인이면 시스템 글꼴로 대체된다
 const LYRIC_FONTS = ['default', 'noto-sans', 'noto-serif', 'nanum-myeongjo', 'gowun-batang', 'gowun-dodum', 'ibm-plex'];
 
@@ -87,6 +90,7 @@ function normalizeLyricsSettings(value) {
     asrGpu: boolean('asrGpu'),
     showTrackInfo: boolean('showTrackInfo'),
     coverMode,
+    lyricsBackdrop: LYRICS_BACKDROPS.includes(source.lyricsBackdrop) ? source.lyricsBackdrop : DEFAULT_LYRICS_SETTINGS.lyricsBackdrop,
     videoFit: VIDEO_FITS.includes(source.videoFit) ? source.videoFit : DEFAULT_LYRICS_SETTINGS.videoFit,
     fontFamily: LYRIC_FONTS.includes(source.fontFamily) ? source.fontFamily : DEFAULT_LYRICS_SETTINGS.fontFamily,
     showStatus: boolean('showStatus'),

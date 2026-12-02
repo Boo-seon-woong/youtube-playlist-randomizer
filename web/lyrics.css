@@ -58,8 +58,27 @@ button {
 body.dragging #lyrics-shell::after,
 body.hover:not(.locked) #lyrics-shell::after { opacity: 1; }
 
-/* 마우스로 켜고 끄기: 클릭 활성화 상태에선 왼쪽 사각형·가사를 누르면 꺼진다(lyrics.js) */
-body:not(.locked) #lyrics-lines { cursor: pointer; }
+/* 마우스로 끄기: 커서가 창 위에 있을 때(클릭 활성화) 왼쪽 사각형·가사 모서리에 뜨는 작은 ✕.
+   예전엔 영역 전체를 누르면 꺼졌는데, 왼쪽 사각형은 창 이동 손잡이이기도 해서 옮기려다 끄는 일이 잦았다 —
+   영역은 '옮기기' 하나만 맡고, 끄기는 따로 겨냥해야 하는 작은 버튼으로 나눈다. */
+.hide-part {
+  position: absolute;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.62);
+  color: rgba(255, 255, 255, 0.85);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.hide-part svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; vertical-align: middle; }
+.hide-part:hover { background: #e5484d; color: #fff; }
+body.hover:not(.locked) .hide-part { opacity: 1; pointer-events: auto; }
+#lyrics-hide-cover { top: 5px; right: 5px; }
+#lyrics-hide-lines { right: 2px; bottom: 2px; }
 /* 꺼 둔 객체 다시 켜기 버튼 — 오른쪽 위 손잡이·톱니 옆, 커서가 창 위에 있을 때만(#lyrics-actions) 반투명하게 */
 #lyrics-actions button.restore {
   width: auto;
@@ -236,8 +255,20 @@ body.locked #lyrics-volume-pop { display: none; }
   line-height: 26px;
 }
 
+/* 재생 컨트롤은 누를 수 있을 때만 보인다: 잠금 중엔 아예 빼고(재생바는 얇은 선만), 잠금을 풀어도 커서가 창 위에
+   있을 때만 나타난다 — 게임 중 곁눈으로 가사를 읽는 창에서 늘 보이는 버튼은 시선만 뺏는다.
+   잠금을 풀었을 땐 자리를 그대로 두고 투명하게만 해 커서를 올려도 배치가 흔들리지 않는다. */
+body.locked #lyrics-playback-controls { display: none; }
+body:not(.locked) #lyrics-playback-controls { opacity: 0; transition: opacity 0.15s ease; }
+body.hover:not(.locked) #lyrics-playback-controls { opacity: 1; }
+body.locked #lyrics-elapsed, body.locked #lyrics-duration { display: none; }
+body.locked #lyrics-progress-row { height: 6px; }
+body.locked #lyrics-progress-track { height: 3px; padding: 0; cursor: default; }
+
+#lyrics-playback-controls svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
+#lyrics-pause svg { stroke-width: 2.6; }
+
 #lyrics-playback-controls button:hover, #lyrics-volume.open { background: var(--accent); color: #07140b; }
-#lyrics-pause { font-size: 14px !important; font-weight: 700; }
 #lyrics-volume svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: middle; }
 
 /* 볼륨 팝오버: 컨트롤 줄 아래(창 바닥에 닿으면 위로) 작은 슬라이더 */
@@ -273,6 +304,12 @@ body.locked #lyrics-volume-pop { display: none; }
 
 /* 줄 간격과 칩 여백을 촘촘하게 — 한 화면에 더 많은 줄이 들어가도록.
    가운데 정렬된 내용이 칸보다 길면 위아래로 넘치는데, overflow를 잘라 위의 곡 정보를 덮지 않게 한다 */
+#lyrics-lines-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
 #lyrics-lines {
   flex: 1 1 auto;
   min-height: 0;
@@ -443,6 +480,21 @@ body.hover:not(.locked) #lyrics-actions { opacity: 1; }
 #lyrics-foot #lyrics-volume-pop { left: auto; right: 0; width: 220px; bottom: 32px; }
 body.no-lines #lyrics-body { justify-content: center; }
 body.stacked.no-lines #lyrics-foot { max-width: 420px; }
+
+/* 가사 배경 '하나로 이어진 판'(lyricsBackdrop: panel): 줄마다 칩을 두르면 줄 길이마다 오른쪽 끝이 들쭉날쭉하다 —
+   가사 전체 뒤에 판 하나를 깔고 위아래 끝은 흐리게 지운다(글자도 함께 흐려져 줄이 판 밖으로 잘려 나가 보이지 않는다).
+   판 색·불투명도는 칩과 같은 '가사 배경 불투명도'를 따른다. */
+body.backdrop-panel #lyrics-lines {
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: var(--lyrics-bg-2);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18%, #000 82%, transparent 100%);
+}
+body.backdrop-panel.plain-lyrics #lyrics-lines { -webkit-mask-image: linear-gradient(to bottom, #000 82%, transparent 100%); }
+body.backdrop-panel .lyric-chip,
+body.backdrop-panel .lyric-block.previous .lyric-chip,
+body.backdrop-panel .lyric-block.next .lyric-chip,
+body.backdrop-panel .lyric-block.plain .lyric-chip { background: transparent; padding-left: 0; padding-right: 0; }
 
 /* 가사 줄 수는 창 높이에 맞춰 늘어난다 — 먼 줄일수록 옅게 (lyrics.js가 --far로 거리 전달) */
 .lyric-block.far { opacity: var(--far, 0.6); }

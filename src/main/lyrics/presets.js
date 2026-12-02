@@ -8,7 +8,7 @@ const LYRICS_PRESETS_FILE = () => path.join(app.getPath('userData'), 'lyrics-pre
 
 // ── 플로팅 창 레이아웃 프리셋: 크기·모양·표시 항목만 저장한다 (항상 위·클릭 비활성화 같은 동작 설정은 제외) ──
 const LYRICS_PRESET_KEYS = [
-  'width', 'height', 'backgroundOpacity', 'uiOpacity', 'fontSize', 'fontFamily', 'coverMode', 'videoFit',
+  'width', 'height', 'backgroundOpacity', 'uiOpacity', 'fontSize', 'fontFamily', 'coverMode', 'videoFit', 'lyricsBackdrop',
   'showLyrics', 'showTrackInfo', 'showProgressBar', 'showPlaybackControls',
   'showPreviousButton', 'showPauseButton', 'showNextButton', 'showVolumeButton',
 ];
