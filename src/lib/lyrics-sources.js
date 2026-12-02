@@ -354,7 +354,10 @@ async function identifySongUncached(queries, durationMs) {
   })));
   // 제목이 한국어 음역(팬픽션 = ファンフィクション)이라 아무 것도 못 찾았을 때: 채널(원곡 가수)의 곡 목록에서 길이가 맞는
   // 곡이 딱 하나면 그것 — 틀려도 자동 싱크의 소리 판정이 걸러 낸다
-  if (!found.some((r) => r.strong) && durationMs > 0) {
+  // 제목이 한글 음역일 때만 — 가나·한자·로마자 제목은 그대로 검색되므로, 못 찾았다고 길이만으로 고르면 같은 가수의 다른 곡이다
+  // (실측: 花譜「ゲシュタルト」 → Re:HEROINES, biz×ZERA「Loveit?」 → 恋のヴィーナス — 둘 다 그 곡 가사로 채택됐다)
+  const transliterated = titles.some((t) => /[\uac00-\ud7a3]/.test(t)) && !titles.some((t) => /[\u3040-\u30ff\u4e00-\u9fff]|[A-Za-z]{3,}/.test(t));
+  if (!found.some((r) => r.strong) && durationMs > 0 && transliterated) {
     for (const a of artists.slice(0, 2)) {
       let list = [];
       try { list = (await itunesSearch(a, korean ? 'KR' : 'JP')).concat(); } catch { continue; }

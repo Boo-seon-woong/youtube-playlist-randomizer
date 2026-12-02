@@ -226,6 +226,7 @@ class SyncEngine {
     let results = null;
     try { results = await this.runAlign({ candidates: v.candidates, heard, durationMs: v.durationMs, heardUntil: v.at }); } catch { return; }
     if (seq !== v.alignSeq || !results) return; // 그새 더 새 정렬이 시작됨
+    if (this.videos.get(v.vid) !== v) return; // 그새 이 곡을 버림(싱크 다시 맞추기·다시 찾기) — 옛 결과를 새 상태에 입히지 않는다
     const complete = this.isComplete(v);
     const doneWindows = v.windows.map((w) => ({ from: w.from, to: w.to, segs: w.segs }));
     this.onResult(v.vid, { results, progress: this.progress(v), complete, heard, doneWindows });

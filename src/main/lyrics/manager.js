@@ -5,7 +5,7 @@ const ctx = require('../context');
 const L = require('./state');
 const { DEFAULT_LYRICS_SETTINGS, normalizeLyricsSettings, saveLyricsSettings } = require('./settings');
 const { syncMeta, syncEngine, prepareLyrics } = require('./sync');
-const { activateLyrics, deleteCurrentLyrics, registerSyncTarget } = require('./activate');
+const { activateLyrics, deleteCurrentLyrics, resyncCurrentLyrics, registerSyncTarget } = require('./activate');
 const { updateCapture } = require('./capture');
 const { saveLyricsToStore, saveNotFound, loadStoredLyrics, connectStoredLyrics, storeConnectFailed } = require('./persist');
 const { baseLyrics, augmentForeignLyrics, reapplyForeignMode, ensureAugmented } = require('./foreign');
@@ -293,6 +293,8 @@ function registerIpc() {
   });
   // 지금 곡의 가사만 삭제(저장본 포함)
   ipcMain.handle('lyrics:delete', () => deleteCurrentLyrics());
+  // 가사는 두고 싱크만 처음부터 다시(소리를 다시 듣는다)
+  ipcMain.handle('lyrics:resync', () => resyncCurrentLyrics());
   // 사용자가 붙여넣은 가사 — 본문이면 대략 싱크 → 자동 싱크, "[00:12.34]" 꼴이면 싱크 가사로(그래도 소리로 확인·보정)
   ipcMain.handle('lyrics:paste', (_event, text) => {
     const raw = String(text || '').slice(0, 20000);

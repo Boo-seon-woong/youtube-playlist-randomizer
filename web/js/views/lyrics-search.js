@@ -28,6 +28,13 @@ export function closeLyricsSearch() {
 export function initLyricsSearch() {
   document.getElementById('lyrics-search-btn').addEventListener('click', openLyricsSearch);
   document.getElementById('lyrics-retry-btn').addEventListener('click', () => { window.lyricsOverlay.retry(); showToast('가사를 다시 찾는 중…'); });
+  document.getElementById('lyrics-resync-btn').addEventListener('click', async () => {
+    let r = null;
+    try { r = await window.lyricsOverlay.resync(); } catch {}
+    showToast(r && r.ok ? '가사는 그대로 두고 싱크를 처음부터 다시 맞춥니다'
+      : r && r.reason === 'off' ? '자동 싱크가 꺼져 있거나 음성 인식을 쓸 수 없습니다 — 설정에서 자동 싱크를 켜 주세요'
+        : '다시 맞출 가사가 없습니다');
+  });
   document.getElementById('lyrics-search-close').addEventListener('click', closeLyricsSearch);
   document.getElementById('lyrics-textonly-btn').addEventListener('click', async () => {
     lyricsSearchStatus.textContent = '텍스트 가사를 찾는 중…';

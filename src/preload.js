@@ -66,6 +66,7 @@ contextBridge.exposeInMainWorld('lyricsctl', {
 contextBridge.exposeInMainWorld('lyricsOverlay', {
   hide: () => ipcRenderer.send('lyrics:hide'),
   retry: () => ipcRenderer.send('lyrics:retry'),
+  resync: () => ipcRenderer.invoke('lyrics:resync'), // 가사는 두고 싱크만 다시 맞추기
   control: (action, value) => ipcRenderer.send('lyrics:control', action, value),
   search: (params) => ipcRenderer.invoke('lyrics:search', params),
   parse: (params) => ipcRenderer.invoke('lyrics:parse', params),

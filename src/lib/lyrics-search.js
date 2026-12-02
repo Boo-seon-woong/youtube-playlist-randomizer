@@ -91,6 +91,48 @@ function textMatchScore(value, query) {
   return 0;
 }
 
+// 가수 이름의 발음 키 — 같은 가수가 문자 체계만 달리 적힌 경우("Wada Takeaki" · "와다 타케아키" · "和田たけあき")를 잇는다.
+// 한글·가나를 로마자로 옮기고, 표기마다 갈리는 소리(청음/탁음 — 일본어 た가 한글로 타·다, sh/s, ch/t, j/z, eo/o 등)를 하나로
+// 접는다. 한자는 읽을 수 없어 뺀다. 제목이 이미 맞는 후보에서 가수 신호로만 쓴다(실측: 테라테라 → 알송 "Show Off / Chris Brown"이
+// 맞는 "SHOW OFF / 和田たけあき"를 이겼다 — 음악 카드의 가수가 로마자 "Wada Takeaki"라 아무 후보와도 가수가 안 맞았다).
+const HANGUL_INITIAL = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h'];
+const HANGUL_MEDIAL = ['a', 'ae', 'ya', 'yae', 'eo', 'e', 'yeo', 'ye', 'o', 'wa', 'wae', 'oe', 'yo', 'u', 'wo', 'we', 'wi', 'yu', 'eu', 'ui', 'i'];
+const HANGUL_FINAL = ['', 'k', 'k', 'k', 'n', 'n', 'n', 't', 'l', 'k', 'm', 'l', 'l', 'l', 'p', 'l', 'm', 'p', 'p', 't', 't', 'ng', 't', 't', 'k', 't', 'p', 't'];
+const KANA = 'a i u e o ka ki ku ke ko sa shi su se so ta chi tsu te to na ni nu ne no ha hi fu he ho ma mi mu me mo ya yu yo ra ri ru re ro wa wo n '
+  + 'ga gi gu ge go za ji zu ze zo da ji zu de do ba bi bu be bo pa pi pu pe po vu';
+const KANA_CHARS = 'あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんがぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽゔ';
+const KANA_MAP = new Map([...KANA_CHARS].map((ch, i) => [ch, KANA.split(' ')[i]]));
+const SMALL_KANA = { ぁ: 'a', ぃ: 'i', ぅ: 'u', ぇ: 'e', ぉ: 'o', ゃ: 'ya', ゅ: 'yu', ょ: 'yo' };
+function phoneticKey(text) {
+  let out = '';
+  for (const raw of String(text || '').toLowerCase()) {
+    const code = raw.charCodeAt(0);
+    const ch = code >= 0x30a1 && code <= 0x30f6 ? String.fromCharCode(code - 0x60) : raw; // 가타카나 → 히라가나
+    if (code >= 0xac00 && code <= 0xd7a3) {
+      const n = code - 0xac00;
+      out += HANGUL_INITIAL[Math.floor(n / 588)] + HANGUL_MEDIAL[Math.floor((n % 588) / 28)] + HANGUL_FINAL[n % 28];
+    } else if (KANA_MAP.has(ch)) out += KANA_MAP.get(ch);
+    else if (SMALL_KANA[ch]) out = (SMALL_KANA[ch][0] === 'y' ? out.replace(/i$/, '') : out.replace(/[aiueo]$/, '')) + SMALL_KANA[ch];
+    else if (/[a-z]/.test(ch)) out += ch;
+    // っ·ー·한자·기호는 뺀다
+  }
+  return out
+    .replace(/sh/g, 's').replace(/ch/g, 't').replace(/ts/g, 't').replace(/j/g, 'z').replace(/f/g, 'h').replace(/l/g, 'r')
+    .replace(/eo/g, 'o').replace(/eu/g, 'u').replace(/ae/g, 'e').replace(/(?<=[^aiueo])y(?=[aiueo])/g, '')
+    .replace(/g/g, 'k').replace(/d/g, 't').replace(/b/g, 'p').replace(/z/g, 's')
+    .replace(/ou|oo/g, 'o').replace(/uu/g, 'u').replace(/ei/g, 'e').replace(/(.)\1+/g, '$1');
+}
+
+// 발음이 같은 가수: 키가 같거나, 짧은 쪽이 5자 이상이고 긴 쪽의 절반 이상으로 포함("たけあき" ⊂ "Wada Takeaki")
+function phoneticArtistMatch(value, query) {
+  const a = phoneticKey(value);
+  const b = phoneticKey(query);
+  const short = Math.min(a.length, b.length);
+  if (short < 4) return false;
+  if (a === b) return true;
+  return short >= 5 && short * 2 >= Math.max(a.length, b.length) && (a.includes(b) || b.includes(a));
+}
+
 function durationMatchScore(value, target) {
   if (!value || !target) return 0;
   return Math.max(0, 1 - Math.abs(value - target) / Math.max(target, 1000));
@@ -188,6 +230,15 @@ function nameVariants(text) {
     }
   }
   return out;
+}
+
+// 괄호 속에서 나온 제목 후보(곁말) — "死神 (米津玄師)"의 米津玄師처럼 원곡 가수일 때가 있다. 후보 쪽 괄호 속 글자와
+// 이것끼리만 맞은 것은 제목 일치로 치지 않는다(lyricMatchScore)
+function asideVariants(text) {
+  const source = String(text || '');
+  const main = normalizeMatch(source.replace(BRACKET_RE, ' '));
+  return [...source.matchAll(BRACKET_RE)].flatMap((m) => m[1].split(/\s*[\/／|]\s*/))
+    .map((v) => v.trim()).filter((v) => v && normalizeMatch(v) && normalizeMatch(v) !== main);
 }
 
 // 괄호 안의 구분자는 무시하고 나눈다: "ぐぬぬ / 重音テト (GUNUNU / Kasane Teto)" → ["ぐぬぬ", "重音テト (GUNUNU / Kasane Teto)"]
@@ -320,8 +371,10 @@ function buildLyricQueries(rawTitle, rawAuthor) {
   const titleOnly = [];
   const primaryTitles = [];
   const matchTitles = [];
+  const asideTitles = [];
   splits.forEach((split, index) => {
     const titles = nameVariants(stripFeat(split.title)).slice(0, 3);
+    asideTitles.push(...asideVariants(stripFeat(split.title)));
     if (split.titleOnly) {
       // 첫 조합의 괄호 병기 변형(해바라기 / ひまわり / Himawari)은 정식 제목이다 — 단 주 제목과 문자 체계가
       // 다른 것만("Trapstar Lifestyle (Deluxe)"의 Deluxe처럼 같은 알파벳 꼬리표는 제목이 아니다)
@@ -361,7 +414,7 @@ function buildLyricQueries(rawTitle, rawAuthor) {
       for (const t of extra) { if (!outTitles.includes(t)) outTitles.push(t); if (!primaryTitles.includes(t)) primaryTitles.push(t); }
     }
   }
-  return { pairs, titles: outTitles, primaryTitles, artists: [...allArtists, ...channel], expectJapanese, cover };
+  return { pairs, titles: outTitles, primaryTitles, asideTitles, artists: [...allArtists, ...channel], expectJapanese, cover };
 }
 
 function hasKana(text) {
@@ -396,17 +449,21 @@ function bestTitleScore(value, titles) {
 // DB 항목 제목도 유튜브 제목처럼 "아티스트 - 제목 feat.X" 꼴로 올라온 것이 많다("Chenomio - フィクションです。feat.重音テト").
 // 그대로 비교하면 우리 제목(フィクションです。)과 길이 비율이 낮아 걸러지므로, 항목 쪽도 같은 정제를 거쳐
 // 아티스트 조각·feat·잡음을 뗀 '핵심 제목'을 함께 비교한다.
+// 괄호 속 병기 제목("ポッペンキュート (Pop & Cute)" — Genius·NetEase의 원제+영문 표기). 비교용 정규화가 괄호 속을
+// 지우므로 따로 꺼낸다. 아티스트까지 맞아야 하는 비교에서만 쓴다(이름만 같은 다른 곡 방지).
+function candidateBracketTitles(candidate) {
+  const out = [];
+  for (const m of String(candidate.title || '').matchAll(/[\(\[（［【]([^()\[\]（）［］【】]+)[\)\]）］】]/g)) {
+    const inner = m[1].trim();
+    if (inner && !NOISE_BRACKET_RE.test(inner)) out.push(inner);
+  }
+  return out;
+}
+
 function candidateTitleVariants(candidate, withBrackets = false) {
   const raw = String(candidate.title || '');
   const out = [raw, ...(candidate.altTitles || [])]; // NetEase 별칭·번역 제목
-  // 괄호 속 병기 제목("ポッペンキュート (Pop & Cute)" — Genius·NetEase의 원제+영문 표기). 비교용 정규화가 괄호 속을
-  // 지우므로 따로 꺼낸다. 아티스트까지 맞아야 하는 비교에서만 쓴다(이름만 같은 다른 곡 방지).
-  if (withBrackets) {
-    for (const m of raw.matchAll(/[\(\[（［【]([^()\[\]（）［］【】]+)[\)\]）］】]/g)) {
-      const inner = m[1].trim();
-      if (inner && !NOISE_BRACKET_RE.test(inner)) out.push(inner);
-    }
-  }
+  if (withBrackets) out.push(...candidateBracketTitles(candidate));
   const cleaned = stripFeat(stripTitleNoise(raw));
   if (cleaned && cleaned !== raw) out.push(cleaned);
   const artistKey = normalizeMatch(candidate.artist);
@@ -433,11 +490,30 @@ function bestCandidateTitleScore(candidate, titles, withBrackets = false) {
   return candidateTitleVariants(candidate, withBrackets).reduce((best, variant) => Math.max(best, bestTitleScore(variant, titles)), 0);
 }
 
+const GENERIC_TITLE_WORD = /^(?:acoustic|arrange[d]?|ver|version|cover|covered|remix|mix|edit|live|audio|track|official|music|video|feat|inst|instrumental|short|full|size|the|and|with|from|piano|band|orchestra|remaster(?:ed)?|self)$/;
 const INSTRUMENTAL_RE = /instrumental|\binst\.?(?:[)\]）】]|$)|off\s*vocal|karaoke|カラオケ|伴奏|纯音乐|純音樂|반주/i;
 function lyricMatchScore(candidate, queries, targetDuration = 0) {
-  const title = bestCandidateTitleScore(candidate, queries.titles, true); // 채택에 아티스트 일치가 필요한 비교 — 괄호 병기 제목 포함
-  const primary = bestCandidateTitleScore(candidate, queries.primaryTitles || queries.titles);
-  const artist = bestMatchScore(candidate.artist, queries.artists);
+  // 채택에 아티스트 일치가 필요한 비교 — 괄호 병기 제목 포함. 단 후보의 괄호 속 글자와 우리 쪽 괄호 속 글자(곁말)끼리 맞은 것은
+  // 빼고 본다: 커버 "사신 (死神 ; 米津玄師) … ／다즈비 COVER"에서 원곡 가수 米津玄師가 제목 후보가 되어 같은 커버 가수의
+  // 다른 곡 "♡ Flamingo (米津玄師) / DAZBEE"가 제목·가수 모두 맞은 것으로 채택됐다(실측).
+  // 후보의 괄호 밖 제목이 우리 제목과 낱말 하나라도 겹치면(「ずっと真夜中でいいのに。『TAIDADA』 (ZUTOMAYO - TAIDADA)」 ↔
+  // 우리 "TAIDADA Audio Track (ZUTOMAYO – TAIDADA)") 곁말끼리 맞은 것도 인정한다 — 그땐 곁말이 정식 영문 제목이다.
+  const asideKeys = new Set((queries.asideTitles || []).map(normalizeMatch));
+  const ours = (queries.titles || []).map(normalizeMatch).filter((t) => !asideKeys.has(t)).join(' ');
+  // 낱말은 후보 제목의 첫 조각(구분자 앞, 괄호 밖)에서만 — "海の幽霊 (米津玄師) ／ダズビー COVER"의 뒤 조각은 커버 가수 표기다.
+  // acoustic·arrange 같은 판 표기도 제목 낱말이 아니다.
+  const core = splitOutsideBrackets(String(candidate.title || '')).parts[0] || '';
+  const words = core.replace(BRACKET_RE, ' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3);
+  const related = words.some((w) => !GENERIC_TITLE_WORD.test(w) && ours.includes(w));
+  const asides = related ? new Set() : asideKeys;
+  const mainTitles = (queries.titles || []).filter((t) => !asides.has(normalizeMatch(t)));
+  const title = Math.max(
+    bestCandidateTitleScore(candidate, queries.titles),
+    candidateBracketTitles(candidate).reduce((best, v) => Math.max(best, bestTitleScore(v, mainTitles)), 0),
+  );
+  // 제목만 맞는 채택(동명이곡·커버)은 곁말 제목으로는 하지 않는다(실측: 커버 원곡 가수 "米津玄師" → 제목이 米津玄師인 다른 곡)
+  const primary = bestCandidateTitleScore(candidate, (queries.primaryTitles || queries.titles).filter((t) => !asides.has(normalizeMatch(t))));
+  const artist = artistMatchScore(candidate.artist, queries.artists);
   const hasArtistQuery = (queries.artists || []).length > 0;
   // 가수 칸에 영상 제목을 통째로 넣은 쓰레기 항목(제목과 같거나 비정상적으로 김)도 '가수 미상'으로 본다
   // 길이 판정은 괄호 병기·피처링을 뗀 핵심 이름으로(Genius·NetEase의 "東京真中 (Tokyo Manaka) (Ft. 重音テト (Kasane Teto))" 같은
@@ -451,9 +527,12 @@ function lyricMatchScore(candidate, queries, targetDuration = 0) {
     return { title, artist, raw: bestTitleScore(candidate.title, queries.titles), accepted: false };
   }
   let accepted = !unknownArtist && title >= 0.8 && (artist > 0 || !hasArtistQuery);
+  // 가수 칸이 한두 글자 영문·숫자("ss"·"k")인 등록본은 가수가 맞을 때만 — 제목만 같다고 받으면 엉뚱한 곡이다(실측: 인스턴트 뮤직
+  // → 가수 "ss"의 다른 보카로 곡 가사). IU처럼 진짜 짧은 이름은 가수가 맞아 위에서 채택된다.
+  const junkArtist = /^[a-z0-9]{1,2}$/i.test(normalizeMatch(candidate.artist));
   // 커버 영상: 제목이 정확히 같으면 원곡 가수의 가사도 받는다(곡이 맞는지는 자동 싱크의 소리 판정이 확인한다)
-  if (!accepted && queries.cover && primary === 1 && !unknownArtist && (!queries.expectJapanese || candidateIsJapanese(candidate))) accepted = true;
-  if (!accepted && primary === 1 && !unknownArtist) {
+  if (!accepted && queries.cover && primary === 1 && !unknownArtist && !junkArtist && (!queries.expectJapanese || candidateIsJapanese(candidate))) accepted = true;
+  if (!accepted && primary === 1 && !unknownArtist && !junkArtist) {
     // 제목만 같고 가수가 다른 후보(동명이곡): 재생시간이 맞고, 일본 곡이면 후보도 일본 곡이어야 한다
     const canCheckDuration = targetDuration > 0 && candidate.duration > 0;
     const durationOk = !canCheckDuration || durationMatchScore(candidate.duration, targetDuration) >= 0.85;
@@ -465,6 +544,13 @@ function lyricMatchScore(candidate, queries, targetDuration = 0) {
 
 function bestMatchScore(value, queries) {
   return (queries || []).reduce((best, query) => Math.max(best, textMatchScore(value, query)), 0);
+}
+
+// 가수 일치도: 글자가 맞으면 그 점수, 아니면 발음이 같을 때 0.5(문자 체계만 다른 같은 가수)
+function artistMatchScore(value, queries) {
+  const text = bestMatchScore(value, queries);
+  if (text > 0 || !value) return text;
+  return (queries || []).some((q) => phoneticArtistMatch(value, q)) ? 0.5 : 0;
 }
 
 function markLyricLanguage(candidate, fallbackNotice = false) {
@@ -877,7 +963,7 @@ function buildCardQueries(card) {
   for (const t of titles) for (const a of artists.slice(0, 2)) pairs.push({ title: t, artist: a });
   for (const t of titles.slice(0, 2)) pairs.push({ title: t, artist: '' });
   return {
-    pairs, titles, primaryTitles: titles, artists,
+    pairs, titles, primaryTitles: titles, asideTitles: asideVariants(stripFeat(stripTitleNoise(card.title))), artists,
     expectJapanese: /[ぁ-んァ-ン]/.test(`${card.title} ${card.artist}`),
   };
 }
@@ -896,6 +982,7 @@ function mergeQueries(first, second, cardFirst = true) {
     titles: [...first.titles, ...second.titles],
     primaryTitles: cardFirst ? first.primaryTitles : [...first.primaryTitles, ...second.primaryTitles],
     artists: [...first.artists, ...second.artists],
+    asideTitles: [...(first.asideTitles || []), ...(second.asideTitles || [])],
     expectJapanese: first.expectJapanese || second.expectJapanese,
     cover: !!(first.cover || second.cover),
   };

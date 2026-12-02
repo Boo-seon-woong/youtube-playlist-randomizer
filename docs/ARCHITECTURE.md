@@ -1166,6 +1166,11 @@ disable-backgrounding-occluded-windows / disable-features=IntensiveWakeUpThrottl
 - 불러오기: 곡 시작·다음 곡 미리 찾기 모두 저장본을 먼저 본다(검색·인식 없이 즉시). 저장: 가사가 정해질 때, 창마다
   20초 간격, 다 들었을 때. 가사 검색 창의 "이 곡 가사 삭제" = 저장본·캐시 삭제(이번 실행에서는 다시 안 찾음,
   다시 찾기로 찾을 수 있음). 다시 찾기 = 저장본·들은 글자까지 버리고 처음부터.
+  **싱크 다시(v2.0.1, 영상 위 툴바 `lyrics-resync-btn` → `lyrics:resync` → `resyncCurrentLyrics`, activate.js)** = 가사는 지금
+  것 그대로, 들은 소리·맞춘 시각만 버리고 처음부터 다시 듣는다: 엔진의 곡 상태(`syncEngine.drop`)·`syncMeta`·미리 듣기의
+  '들음' 표시(`forgetAnalysis`, capture.js — 듣는 중이면 멈춤)를 지우고, 텍스트 가사는 같은 간격(대략)부터, 싱크 가사는 출처
+  시각부터 `activateLyrics(reset, userSelected)` — 다시 맞추는 동안 다른 후보로 바꾸지 않는다. 버린 곡의 늦게 끝난 정렬
+  결과는 엔진이 버린다(`alignNow`가 `videos.get(vid) !== v`면 무시 — 다시 찾기에도 있던 경쟁).
 - 번역 캐시(mt-cache-v3)는 곡마다 파일이 쌓이므로 최근 400개만 남긴다.
 - **v1.40.2 — "매번 가사를 탐색하는 것 같다"(사용자 지적)**: 사용자 저장본(253곡)을 읽어 원인 셋을 찾았다.
   ① **못 찾음은 저장하지 않았다**(메모리에만) — 앱을 켤 때마다 같은 곡을 느린 출처·웹 검색까지 다시 찾았다(j pop의

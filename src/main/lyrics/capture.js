@@ -81,6 +81,18 @@ function startNextAnalysis() {
   updateCapture();
 }
 
+// '싱크 다시 맞추기' — 이 곡을 미리 듣기로 들은 적 없는 것으로 되돌린다(듣는 중이면 멈춘다; 다음 requestAnalysis가 처음부터)
+function forgetAnalysis(vid) {
+  analysis.done.delete(vid);
+  analysis.failed.delete(vid);
+  analysis.queue = analysis.queue.filter((v) => v !== vid);
+  if (analysis.vid !== vid) return;
+  clearInterval(analysis.timer);
+  analysis.timer = null;
+  analysis.vid = '';
+  loadAnalysisFrame(null);
+}
+
 function finishAnalysis(ok) {
   const vid = analysis.vid;
   clearInterval(analysis.timer);
@@ -179,4 +191,4 @@ async function pollCapture() {
 
 const isCapturing = () => !!captureTimer;
 
-module.exports = { requestAnalysis, loadAnalysisFrame, updateCapture, isCapturing };
+module.exports = { requestAnalysis, forgetAnalysis, loadAnalysisFrame, updateCapture, isCapturing };

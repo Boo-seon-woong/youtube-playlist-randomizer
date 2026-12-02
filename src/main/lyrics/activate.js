@@ -1,7 +1,7 @@
 // 가사가 정해질 때(검색·캐시·저장본·직접 선택) 1차 싱크·자동 싱크 등록, 자동 싱크 결과 반영
 const L = require('./state');
 const { SYNC_CAL_MS, syncMeta, syncEngine, setSyncResultHandler, syncLang, withTimes, prepareLyrics, candidateOf, sameBody } = require('./sync');
-const { requestAnalysis, updateCapture } = require('./capture');
+const { requestAnalysis, forgetAnalysis, updateCapture } = require('./capture');
 const { saveLyricsToStore } = require('./persist');
 const { augmentForeignLyrics } = require('./foreign');
 const { sendLyricsToWindow } = require('./window');
@@ -137,6 +137,30 @@ function deleteCurrentLyrics() {
   return true;
 }
 
+// 사용자가 "싱크 다시 맞추기" — 가사(지금 보이는 것)는 그대로 두고, 들은 소리·맞춘 시각만 버리고 처음부터 다시 듣는다.
+// '다시 찾기'는 가사까지 새로 찾는다. 텍스트 가사는 같은 간격(대략)부터, 싱크 가사는 출처 시각부터 다시 맞춘다.
+// 고른 가사로 고정(userSelected) — 다시 맞추는 동안 다른 후보로 바꾸지 않는다.
+function resyncCurrentLyrics() {
+  const vid = L.state.id;
+  const key = L.key;
+  const cur = L.data;
+  if (!vid || !key || !cur || cur.unavailable || cur.timeline || !(cur.lines || []).length) return { ok: false, reason: 'none' };
+  if (!L.settings.autoSync || !L.asrReady) return { ok: false, reason: 'off' };
+  const meta = syncMeta.get(vid);
+  const base = (meta && meta.candidates[meta.chosen]) || candidateOf(cur);
+  const { sync, roughFor, ...rest } = base;
+  const data = base.origin === 'text' ? { ...rest, plain: true } : { ...rest, origin: 'synced', sync: { kind: 'db' } };
+  syncEngine.drop(vid);
+  syncMeta.delete(vid);
+  forgetAnalysis(vid);
+  const display = activateLyrics(key, data, { reset: true, userSelected: true });
+  L.data = display;
+  L.cache.set(key, display);
+  sendLyricsToWindow();
+  augmentForeignLyrics(key, display);
+  return { ok: true };
+}
+
 // 미리 찾은 다음 곡을 자동 싱크 대상으로 올린다(지금 곡이 되기 전에 미리 듣기로 싱크를 끝내 두게)
 function registerSyncTarget(vid, data, durationMs) {
   const key = `id:${vid}`;
@@ -150,4 +174,4 @@ function registerSyncTarget(vid, data, durationMs) {
   requestAnalysis(vid, 'next');
 }
 
-module.exports = { activateLyrics, deleteCurrentLyrics, registerSyncTarget };
+module.exports = { activateLyrics, deleteCurrentLyrics, resyncCurrentLyrics, registerSyncTarget };
