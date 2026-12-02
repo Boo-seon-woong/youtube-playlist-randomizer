@@ -117,8 +117,6 @@ function applyLyricsSettings(next) {
     lyricsSettings.height - 16 - (progressRow.hidden ? 0 : 22) - (playbackControls.hidden ? 0 : 34)));
   document.documentElement.style.setProperty('--cover-size', `${coverSize}px`);
   coverBox.hidden = lyricsSettings.coverMode === 'none';
-  // 영상 맞춤: cover면 정사각형을 세로 기준으로 가득 채우고 좌우가 잘린다 (iframe을 16:9로 넓혀 가운데 정렬)
-  document.body.classList.toggle('video-cover', lyricsSettings.videoFit !== 'contain');
   sideEl.hidden = stacked || (coverBox.hidden && progressRow.hidden && playbackControls.hidden);
   linesKey = ''; // 줄 수(글씨 크기·창 높이)가 바뀌었을 수 있으니 가사 줄을 다시 그린다
   ensureMiniVideo();

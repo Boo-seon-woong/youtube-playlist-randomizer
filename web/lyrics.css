@@ -150,15 +150,10 @@ body.locked #lyrics-volume-pop { display: none; }
 #lyrics-video-wrap { position: absolute; inset: 0; background: #000; overflow: hidden; }
 #lyrics-video-wrap iframe, #lyrics-video { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 
-/* 채우기(cover): 정사각형을 세로 기준으로 채우려면 영상이 사각형 높이만큼 커야 한다 →
-   iframe을 16:9 비율(높이 = 사각형 한 변)로 넓혀 가운데 정렬하고, 넘치는 좌우는 잘라낸다. */
-body.video-cover #lyrics-video-wrap iframe,
-body.video-cover #lyrics-video {
-  left: 50%;
-  right: auto;
-  width: calc(var(--cover-size) * 16 / 9);
-  transform: translateX(-50%);
-}
+/* 채우기(cover)는 임베드 안에서 영상을 object-fit:cover로 맞춘다(main applyMirrorFit) — iframe을 사각형보다 넓혀
+   overflow로 자르던 방식은 윈도우에서 영상이 하드웨어 오버레이로 올라가면 잘림이 무시돼 사각형 밖으로 삐져나왔다.
+   불투명도 0.999: 불투명도가 1이 아닌 영상은 오버레이 후보에서 빠져 일반 합성(둥근 모서리 잘림 포함)을 거친다. */
+#lyrics-video-wrap iframe { opacity: 0.999; }
 /* 막에 -webkit-app-region: drag를 두면 누르는 순간 OS 창 이동으로 넘어가 렌더러의 수동 드래그가 시작되지 않는다
    (영상 모드에서만 드래그가 안 되던 원인). 막은 클릭을 삼키기만 하고, 이동은 박스의 pointerdown이 맡는다. */
 #lyrics-video-shield { position: absolute; inset: 0; z-index: 1; cursor: move; }

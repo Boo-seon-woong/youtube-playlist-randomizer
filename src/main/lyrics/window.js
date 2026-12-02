@@ -55,6 +55,31 @@ function sendLyricsToWindow() {
   if (sent.settings !== L.settings) {
     sent.settings = L.settings;
     ctx.lyricsWindow.webContents.send('lyrics:settings', L.settings);
+    if (sent.videoFit !== L.settings.videoFit) { sent.videoFit = L.settings.videoFit; applyMirrorFit(); }
+  }
+}
+
+// '영상 작게 표시'의 채우기(cover): 예전엔 iframe을 16:9로 넓혀 사각형 밖을 overflow로 잘랐는데, 윈도우에서 영상이
+// 하드웨어 오버레이로 올라가면 그 잘림이 무시돼 영상이 사각형 밖으로 삐져나왔다(사용자 스크린샷 — 개발 PC 그래픽에선 재현 안 됨).
+// 이제 iframe은 사각형 크기 그대로 두고 임베드 안에서 영상을 object-fit:cover로 채운다 — 잘라낼 바깥이 아예 없다.
+const MIRROR_COVER_CSS = 'html.__ymp_cover .html5-video-container{position:absolute!important;inset:0!important}'
+  + 'html.__ymp_cover video{left:0!important;top:0!important;width:100%!important;height:100%!important;object-fit:cover!important}';
+
+function applyMirrorFit(frame) {
+  if (!frame && (!ctx.lyricsWindow || ctx.lyricsWindow.isDestroyed())) return;
+  const cover = L.settings.videoFit !== 'contain';
+  const frames = frame ? [frame] : ctx.lyricsWindow.webContents.mainFrame.framesInSubtree;
+  for (const f of frames) {
+    if (typeof f.url !== 'string' || !/youtube(-nocookie)?\.com\/embed\//.test(f.url)) continue;
+    f.executeJavaScript(`(() => {
+      if (!document.getElementById('__ymp_cover_css')) {
+        const s = document.createElement('style');
+        s.id = '__ymp_cover_css';
+        s.textContent = ${JSON.stringify(MIRROR_COVER_CSS)};
+        (document.head || document.documentElement).appendChild(s);
+      }
+      document.documentElement.classList.toggle('__ymp_cover', ${cover});
+    })()`).catch(() => {});
   }
 }
 
@@ -259,6 +284,7 @@ function showLyricsWindow() {
         const frame = webFrameMain.fromId(frameProcessId, frameRoutingId);
         hideEmbedChrome(frame);
         capEmbedQuality(frame, 'small');
+        applyMirrorFit(frame);
       } catch {}
     });
     ctx.lyricsWindow.loadURL(`http://127.0.0.1:${ctx.port}/lyrics.html`);
