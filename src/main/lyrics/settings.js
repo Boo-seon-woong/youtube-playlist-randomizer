@@ -21,7 +21,7 @@ const DEFAULT_LYRICS_SETTINGS = {
   showLyrics: true, // 오른쪽 가사 영역 (끄면 왼쪽 사각형만 남는다)
   machineTranslate: true, // (구버전 키 — foreignMode로 대체)
   // 한국어 가사가 없는 외국어 가사의 보조 줄: 'pron'(원어+한글 발음) | 'pron+web'·'web'(+웹 번역) | 'off'(원어만)
-  // 발음은 일본어만(사전 기반, 즉시). 웹 번역은 Bing/구글 무료 번역(web-translate.js, 곡당 3~6초). 영어는 발음·번역 모두 하지 않는다.
+  // 발음은 일본어만(사전 기반, 즉시). 웹 번역은 Bing/구글 무료 번역(web-translate.js, 곡당 3~6초). 영어는 발음 없이 번역만.
   // (내장 모델 번역 'pron+tr'·'tr'은 없앴다 — 저장된 값은 웹 번역으로 옮긴다)
   foreignMode: 'pron+web',
   foreignModeV: 2, // 기본값을 pron → pron+web으로 바꾼 버전 표시(예전 기본값 그대로 저장된 설정만 1회 옮긴다)

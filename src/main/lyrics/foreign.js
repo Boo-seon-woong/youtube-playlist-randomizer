@@ -8,7 +8,7 @@ const L = require('./state');
 const { sendLyricsToWindow } = require('./window');
 const { runPronJob, scheduleLyricsWorkerStop, isLyricsWorkerRunning } = require('./worker');
 
-// 가사 전체에서 원어를 추정한다 (영어는 보강하지 않고, 발음은 일본어만)
+// 가사 전체에서 원어를 추정한다 (발음은 일본어만)
 function detectSourceLang(lines) {
   const text = lines.map((line) => line.text).join(' ');
   if (/[ぁ-んァ-ン]/.test(text)) return 'ja';
@@ -40,7 +40,7 @@ function baseLyrics(data) {
 }
 
 // ── 외국어 가사 보강: 한국어가 없는 가사에 원문 아래 줄로 한글 발음(일본어)·웹 번역을 붙인다 ──
-// 설정 foreignMode: pron(원어+발음) | pron+web(기본) | web | off. 영어(라틴 문자) 가사는 둘 다 하지 않는다.
+// 설정 foreignMode: pron(원어+발음) | pron+web(기본) | web | off. 영어(라틴 문자) 가사는 발음 없이 웹 번역만.
 // 발음은 사전 기반이라 즉시 붙는다. 웹 번역은 묶음(약 400자)마다 채워진다.
 const augmentInFlight = new Set();
 let translationCacheWrites = 0;
@@ -58,7 +58,6 @@ function foreignPlan(data) {
   const mode = L.settings.foreignMode;
   if (!data || data.unavailable || data.hasKorean || !(data.lines || []).length || mode === 'off') return null;
   const lang = detectSourceLang(data.lines);
-  if (lang === 'en') return null;
   const parts = mode.split('+');
   const plan = { mode, lang, pron: parts.includes('pron') && lang === 'ja', web: parts.includes('web') };
   return plan.pron || plan.web ? plan : null;
