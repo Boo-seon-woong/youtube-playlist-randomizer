@@ -46,7 +46,7 @@ function createWindow(port) {
     webPreferences.contextIsolation = false;
     webPreferences.nodeIntegration = false;
   });
-  win.loadURL(`http://127.0.0.1:${port}/`);
+  win.loadURL(`http://localhost:${port}/`);
   win.on('closed', () => {
     if (ctx.lyricsWindow && !ctx.lyricsWindow.isDestroyed()) ctx.lyricsWindow.close();
     if (ctx.lyricsSettingsWindow && !ctx.lyricsSettingsWindow.isDestroyed()) ctx.lyricsSettingsWindow.close();

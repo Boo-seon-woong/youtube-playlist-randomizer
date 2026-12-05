@@ -54,7 +54,7 @@ function loadAnalysisFrame(vid, startSec) {
     const win = ctx.analysisWindow;
     win.on('closed', () => { if (ctx.analysisWindow === win) ctx.analysisWindow = null; });
   }
-  ctx.analysisWindow.loadURL(`http://127.0.0.1:${ctx.port}/analysis.html?v=${encodeURIComponent(vid)}&start=${Math.max(0, Math.floor(startSec) || 0)}`).catch(() => {});
+  ctx.analysisWindow.loadURL(`http://localhost:${ctx.port}/analysis.html?v=${encodeURIComponent(vid)}&start=${Math.max(0, Math.floor(startSec) || 0)}`).catch(() => {});
 }
 
 function findAnalysisFrame(vid) {

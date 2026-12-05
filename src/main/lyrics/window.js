@@ -207,7 +207,7 @@ function showLyricsSettingsWindow() {
   });
   ctx.lyricsSettingsWindow.webContents.on('did-finish-load', () => { sendLyricsSettingsToMain(); sendThemeToLyricsWindows(); });
   ctx.lyricsSettingsWindow.once('ready-to-show', () => { ctx.lyricsSettingsWindow.show(); ctx.lyricsSettingsWindow.focus(); });
-  ctx.lyricsSettingsWindow.loadURL(`http://127.0.0.1:${ctx.port}/lyrics-settings.html`);
+  ctx.lyricsSettingsWindow.loadURL(`http://localhost:${ctx.port}/lyrics-settings.html`);
 }
 
 let lyricsSettingsClosedByBlurAt = 0;
@@ -287,7 +287,7 @@ function showLyricsWindow() {
         applyMirrorFit(frame);
       } catch {}
     });
-    ctx.lyricsWindow.loadURL(`http://127.0.0.1:${ctx.port}/lyrics.html`);
+    ctx.lyricsWindow.loadURL(`http://localhost:${ctx.port}/lyrics.html`);
   }
   applyLyricsClickThrough();
   ctx.lyricsWindow.showInactive();
