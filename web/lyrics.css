@@ -58,9 +58,9 @@ button {
 body.dragging #lyrics-shell::after,
 body.hover:not(.locked) #lyrics-shell::after { opacity: 1; }
 
-/* 마우스로 끄기: 커서가 창 위에 있을 때(클릭 활성화) 왼쪽 사각형·가사 모서리에 뜨는 작은 ✕.
-   예전엔 영역 전체를 누르면 꺼졌는데, 왼쪽 사각형은 창 이동 손잡이이기도 해서 옮기려다 끄는 일이 잦았다 —
-   영역은 '옮기기' 하나만 맡고, 끄기는 따로 겨냥해야 하는 작은 버튼으로 나눈다. */
+/* 마우스로 켜고 끄기: 클릭 활성화 상태에선 왼쪽 사각형·가사를 누르면 꺼진다(lyrics.js).
+   커서가 창 위에 있을 때 모서리에 뜨는 작은 ✕는 같은 일을 하는 보조 버튼. */
+body:not(.locked) #lyrics-lines { cursor: pointer; }
 .hide-part {
   position: absolute;
   z-index: 2;

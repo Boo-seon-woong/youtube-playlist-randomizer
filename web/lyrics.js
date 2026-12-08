@@ -79,7 +79,7 @@ function applyLyricsSettings(next) {
   const wasLocked = lyricsSettings.clickThrough;
   lyricsSettings = { ...lyricsSettings, ...(next || {}) };
   if (lockStateKnown && lyricsSettings.clickThrough !== wasLocked) {
-    flashMessage(lyricsSettings.clickThrough ? '🔒 클릭 비활성화' : '🔓 클릭 활성화 · 커서를 올리면 ✕로 끄기 · 꺼 둔 것은 오른쪽 위에서 켜기');
+    flashMessage(lyricsSettings.clickThrough ? '🔒 클릭 비활성화' : '🔓 클릭 활성화 · 영상·가사를 누르면 끄기 · 꺼 둔 것은 오른쪽 위에서 켜기');
   }
   if (lyricsSettings.clickThrough) document.body.classList.remove('hover'); // 잠기면 마우스가 안 들어와 leave도 안 온다
   lockStateKnown = true;
@@ -616,10 +616,24 @@ document.documentElement.addEventListener('mouseleave', () => {
 });
 document.addEventListener('mousemove', () => { if (!lyricsSettings.clickThrough) document.body.classList.add('hover'); }, { passive: true });
 
-// 켜고 끄기(마우스): 클릭 활성화 상태에서 커서가 창 위에 있으면 왼쪽 사각형·가사 모서리에 작은 ✕가 떠 누르면 그것을 끈다.
-// 꺼 둔 것은 같은 동안 오른쪽 위에 반투명한 이름 버튼(＋ 왼쪽 영상 / ＋ 가사)으로 보이고, 누르면 다시 켠다.
-// 예전엔 영역 자체를 누르면 꺼졌다 — 왼쪽 사각형은 창 이동 손잡이이기도 해서 옮기려다 끄는 일이 잦았다(4px 판정).
+// 켜고 끄기(마우스): 클릭 활성화 상태에서 왼쪽 사각형(영상)이나 가사를 누르면 그것을 끈다(사용자가 즐겨 쓰는 동작 — 없애지 말 것).
+// 커서가 창 위에 있는 동안 모서리에 뜨는 ✕도 같은 일을 한다(누르면 꺼진다는 것을 알리는 보조 버튼).
+// 꺼 둔 것은 같은 동안 오른쪽 위에 반투명한 이름 버튼(＋ 왼쪽 영상 / ＋ 가사)으로 보이고, 누르면 다시 켠다. 곡 제목·재생바는 대상이 아니다.
+// 왼쪽 사각형은 창 이동 손잡이이기도 해서, 누르고 있는 동안 한 번도 4px 넘게 움직이지 않았을 때만 '클릭'으로 본다
+// (뗀 자리만 보면 창을 끌었다가 제자리로 되돌린 것도 클릭이 된다).
 const setPart = (patch) => window.lyricsOverlay.saveSettings(patch).catch(() => {});
+let coverPress = null;
+coverBox.addEventListener('pointerdown', (e) => { coverPress = e.button === 0 ? { x: e.screenX, y: e.screenY, at: Date.now() } : null; });
+coverBox.addEventListener('pointermove', (e) => {
+  if (coverPress && Math.hypot(e.screenX - coverPress.x, e.screenY - coverPress.y) > 4) coverPress = null; // 창을 옮기는 중
+});
+coverBox.addEventListener('pointercancel', () => { coverPress = null; });
+coverBox.addEventListener('pointerup', () => {
+  const p = coverPress;
+  coverPress = null;
+  if (p && !lyricsSettings.clickThrough && Date.now() - p.at <= 500) setPart({ coverMode: 'none' });
+});
+linesEl.addEventListener('click', () => { if (!lyricsSettings.clickThrough) setPart({ showLyrics: false }); });
 const hideCover = document.getElementById('lyrics-hide-cover');
 hideCover.addEventListener('pointerdown', (e) => e.stopPropagation()); // 손잡이(사각형)의 창 이동이 시작되지 않게
 hideCover.addEventListener('click', () => setPart({ coverMode: 'none' }));
