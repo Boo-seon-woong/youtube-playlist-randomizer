@@ -1,6 +1,6 @@
 // ── 재생목록 세부 정보 (사이드바 우클릭): 내 편집(더한 곡·뺀 곡) 조회·되돌리기 + 이 재생목록 곡의 가사 저장 용량·지우기 ──
 import { titleCache } from '../core/tracks.js';
-import { removeFromLocalPlaylist, restoreRemoved, persistAndRender, playlistDeltaText } from '../core/playlists.js';
+import { removeFromLocalPlaylist, restoreRemoved, persistAndRender, playlistDeltaText, isLocalOnly } from '../core/playlists.js';
 import { showToast } from '../ui/toast.js';
 
 export const plDetailBackdrop = document.getElementById('pl-detail-backdrop');
@@ -51,32 +51,33 @@ export async function openPlaylistDetail(pl) {
   document.getElementById('pl-detail-title').textContent = pl.name;
   const sub = document.createElement('p');
   sub.className = 'pd-sub';
-  sub.textContent = `${pl.count != null ? `${pl.count}곡 · ` : ''}${pl.url || ''}`;
+  sub.textContent = `${pl.count != null ? `${pl.count}곡 · ` : ''}${pl.url || (isLocalOnly(pl) ? '유튜브 링크 없음 — 앱 안에서만 쓰는 재생목록' : '')}`;
   body.append(sub);
 
-  // 내 편집
+  // 내 편집 — 링크 없는 재생목록은 곡 전부가 내가 담은 곡이라 편집 구역이 없다(곡 목록은 재생목록 화면에)
   const e = pl.edits || { added: [], removed: [] };
+  const added = [...(e.head || []), ...e.added]; // head = 유튜브 링크를 합치기 전에 담아 둔 곡(원본 앞)
   const editHead = document.createElement('h3');
-  editHead.textContent = `내 편집 — 더한 곡 ${e.added.length} · 뺀 곡 ${e.removed.length}`;
+  editHead.textContent = `내 편집 — 더한 곡 ${added.length} · 뺀 곡 ${e.removed.length}`;
   const editNote = document.createElement('p');
   editNote.className = 'pd-note';
   editNote.textContent = '이 앱에만 저장되어 재생·재시작 때마다 원본 위에 적용됩니다(원본 유튜브 재생목록은 그대로). 대기열에서만 뺀 곡은 여기 남지 않습니다.';
-  body.append(editHead, editNote);
-  if (e.added.length) {
+  if (!isLocalOnly(pl)) body.append(editHead, editNote);
+  if (added.length && !isLocalOnly(pl)) {
     const h = document.createElement('h4');
     h.textContent = '더한 곡';
     const ul = document.createElement('ul');
     ul.className = 'pd-list';
-    for (const it of e.added) {
+    for (const it of added) {
       ul.append(detailSongRow(it.id, it, '빼기', '내가 더한 곡을 이 재생목록에서 다시 뺍니다', () => {
         removeFromLocalPlaylist(pl, it.id);
-        if (!pl.edits.added.length && !pl.edits.removed.length) { delete pl.edits; persistAndRender(); }
+        if (!pl.edits.added.length && !pl.edits.removed.length && !(pl.edits.head || []).length) { delete pl.edits; persistAndRender(); }
         openPlaylistDetail(pl);
       }).li);
     }
     body.append(h, ul);
   }
-  if (e.removed.length) {
+  if (e.removed.length && !isLocalOnly(pl)) {
     const h = document.createElement('h4');
     h.textContent = '뺀 곡 (원본에 있지만 이 앱에서는 빠짐)';
     const ul = document.createElement('ul');
@@ -105,7 +106,7 @@ export async function openPlaylistDetail(pl) {
       }).catch(() => {});
     }
   }
-  if (e.added.length || e.removed.length) {
+  if ((added.length || e.removed.length) && !isLocalOnly(pl)) {
     const copy = document.createElement('button');
     copy.className = 'pd-btn';
     copy.textContent = '델타를 텍스트로 복사';
@@ -114,7 +115,7 @@ export async function openPlaylistDetail(pl) {
       copy.disabled = true;
       try {
         await navigator.clipboard.writeText(await playlistDeltaText(pl));
-        showToast(`델타를 복사했습니다 (+${e.added.length} −${e.removed.length})`);
+        showToast(`델타를 복사했습니다 (+${added.length} −${e.removed.length})`);
       } catch {
         showToast('클립보드에 복사하지 못했습니다');
       }

@@ -19,7 +19,44 @@ export const unplayableIds = new Set(); // 직접 재생조차 불가(삭제/비
 let watchdogTimer = null;
 let stallTimer = null; // 임베드가 버퍼링(state 3)에서 진행 없이 멈춘 경우의 2차 워치독
 
-export function setQueue(ids) { queue = ids; }
+export function setQueue(ids) { queue = ids; interlude = null; }
+
+// ── 끼워 듣기: 검색·추천에서 고른 곡을 한 곡만 듣고, 끝나면 듣던 재생목록의 원래 곡·멈춘 자리로 돌아간다 ──
+// 예전엔 현재 곡 뒤에 끼워 넣고 그대로 남겨, 듣던 재생목록에 검색한 곡이 섞여 들어간 채 이어졌다(사용자 지적).
+// 곡은 대기열에 잠시 들어가지만(곡 전환·직접 재생·가사 장치를 그대로 쓰려고) 끝나거나 다음/이전을 누르면 빠진다.
+// { id: 끼워 든 곡, returnId: 돌아갈 곡, resumeSec: 돌아가서 이어 들을 위치(초) }
+export let interlude = null;
+
+function interludeIndex() {
+  if (!interlude) return -1;
+  return queue[queueIndex] === interlude.id ? queueIndex : queue.indexOf(interlude.id);
+}
+
+// 끼워 든 곡을 대기열에서 빼고 원래 곡으로 돌아간다. resume=false면 위치만 되돌리고 재생은 부른 쪽이 한다
+function endInterlude(resume = true) {
+  const it = interlude;
+  interlude = null;
+  const at = queue[queueIndex] === it.id ? queueIndex : queue.indexOf(it.id);
+  if (at >= 0) {
+    queue.splice(at, 1);
+    if (at < queueIndex) queueIndex--;
+  }
+  const back = queue.indexOf(it.returnId);
+  if (!resume) {
+    if (queueIndex >= queue.length) queueIndex = Math.max(0, queue.length - 1);
+    emit('queue');
+    return;
+  }
+  if (back < 0 || !queue.length) { // 돌아갈 곡이 없어졌다(대기열을 지운 경우 등)
+    if (queueIndex >= queue.length) queueIndex = Math.max(0, queue.length - 1);
+    emit('queue');
+    if (queue.length) playCurrent();
+    return;
+  }
+  queueIndex = back;
+  emit('queue');
+  playCurrent(it.resumeSec);
+}
 export function setQueueIndex(i) { queueIndex = i; }
 
 export function clearWatchdogs() {
@@ -48,9 +85,15 @@ function scheduleLyricsPrefetch() {
   }, 3000);
 }
 
-export function playCurrent() {
+export function playCurrent(startSeconds = 0) {
   // 임베드 프레임에 유튜브 자체 UI 숨김 CSS를 다시 심는다 (프레임이 새로 준비됐을 수 있다)
   try { window.appinfo.refreshEmbedChrome(); } catch {}
+  // 끼워 든 곡이 아닌 곡으로 옮겨 갔다(대기열에서 다른 곡을 누름 등) — 끼워 든 곡은 대기열에서 뺀다
+  if (interlude && queue[queueIndex] !== interlude.id) {
+    const keep = queue[queueIndex];
+    endInterlude(false);
+    queueIndex = Math.max(0, queue.indexOf(keep));
+  }
   if (queueIndex < 0 || queueIndex >= queue.length) return;
   if (!playerReady) {
     setPendingQueuePlay(true);
@@ -65,11 +108,12 @@ export function playCurrent() {
   scheduleLyricsPrefetch();
   diag('track', { id, i: queueIndex, mode: fallbackIds.has(id) || precisePlaybackActive ? 'fallback' : 'embed' });
   if (fallbackIds.has(id) || precisePlaybackActive) {
-    startFallback(id);
+    startFallback(id, startSeconds);
     return;
   }
   if (fallbackActive) stopFallback(); // 전체화면 전환은 stopFallback이 처리
-  player.loadVideoById(id);
+  if (startSeconds > 0) player.loadVideoById({ videoId: id, startSeconds });
+  else player.loadVideoById(id);
   applyVolume(); // 곡 로드 후에도 앱 마스터 볼륨 유지
   emit('queue:current');
   // 워치독: onError조차 오지 않고 시작도 못 하는 곡은 8초 후 폴백으로 전환
@@ -119,6 +163,11 @@ export function togglePlayback() {
 // 재생 불가로 판명된 곡은 건너뛰고 다음/이전 재생 가능 곡으로 이동
 function stepTrack(direction) {
   if (queue.length === 0) return;
+  // 끼워 든 곡에서 다음·이전(곡이 끝난 경우 포함) = 듣던 곡의 멈춘 자리로 돌아가기
+  if (interlude && queue[queueIndex] === interlude.id) {
+    endInterlude();
+    return;
+  }
   for (let n = 1; n <= queue.length; n++) {
     const i = (queueIndex + direction * n + queue.length * n) % queue.length;
     if (!unplayableIds.has(queue[i])) {
@@ -151,6 +200,10 @@ export function reshuffleQueue() {
 }
 
 export function removeFromQueue(i) {
+  if (interlude && i === interludeIndex()) {
+    if (i === queueIndex) { endInterlude(); return; } // 듣는 중인 끼워 든 곡을 빼면 원래 곡으로
+    interlude = null;
+  }
   queue.splice(i, 1);
   if (queue.length === 0) {
     queueIndex = -1;
@@ -186,21 +239,40 @@ export async function fetchMissingTitles() {
   }
 }
 
-// 검색 결과·추천에서 곡 단위 재생
+// 검색 결과·추천에서 곡 단위 재생 = 끼워 듣기(위). 대기열이 비어 있으면 그 곡 하나로 시작한다.
 export function playVideoNow(item) {
   emit('show-player');
   titleCache.set(item.id, { title: item.title || item.id, author: item.author || '' });
   unplayableIds.delete(item.id);
-  if (queue.length === 0) {
+  if (queue.length === 0 || queueIndex < 0) {
     queue = [item.id];
     queueIndex = 0;
+    interlude = null;
+  } else if (interlude && queue[queueIndex] === interlude.id) {
+    // 끼워 든 곡을 듣는 중에 또 고르면 그 자리만 바꾼다 — 돌아갈 곳은 처음 듣던 곡 그대로
+    if (item.id === interlude.id) return;
+    queue[queueIndex] = item.id;
+    interlude = { ...interlude, id: item.id };
   } else {
-    // 현재 곡 다음 자리에 끼워 넣고 바로 재생 — 기존 대기열 순서는 유지
+    const current = queue[queueIndex];
+    if (item.id === current) return;
+    interlude = { id: item.id, returnId: current, resumeSec: Math.max(0, lyricsProgressNow() / 1000 - 2) }; // 2초 앞에서 이어 듣기
     queue.splice(queueIndex + 1, 0, item.id);
     queueIndex += 1;
+    showToast('이 곡이 끝나면 듣던 곡으로 돌아갑니다');
   }
   emit('queue');
   playCurrent();
+}
+
+// 곡 메뉴의 '다음에 재생': 현재 곡 바로 뒤에 대기열 곡으로 넣는다(끼워 듣기와 달리 계속 남는다)
+export function playNextVideo(item) {
+  titleCache.set(item.id, { title: item.title || item.id, author: item.author || '' });
+  unplayableIds.delete(item.id);
+  if (queue.length === 0) { playVideoNow(item); return; }
+  queue.splice(queueIndex + 1, 0, item.id);
+  emit('queue');
+  showToast('다음 곡으로 넣었습니다');
 }
 
 export function enqueueVideo(item) {

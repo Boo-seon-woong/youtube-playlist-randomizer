@@ -8,7 +8,7 @@ import { PLAY_SVG, LIST_PLUS_SVG, QUEUE_ADD_SVG, PLUS_SVG, PERSON_SVG, LINK_SVG 
 import { iconButton } from '../ui/dom.js';
 import { openCtxMenu } from '../ui/ctx-menu.js';
 import { showToast } from '../ui/toast.js';
-import { openAddToPlaylistMenu } from './add-to-playlist.js';
+import { openAddToPlaylistMenu, songMenuExtras } from './add-to-playlist.js';
 import { registerPage, navigate, currentRoute } from './router.js';
 import { openPlaylistPage, savePlaylistToLibrary, canSaveList, thumbUrl } from './library-items.js';
 
@@ -78,15 +78,17 @@ export function videoRow(item, opts = {}) {
   const addBtn = iconButton(LIST_PLUS_SVG, '재생목록에 추가', () => openAddToPlaylistMenu(item, addBtn));
   actions.appendChild(addBtn);
   li.append(thumb, meta, actions);
-  li.title = '클릭하여 지금 재생';
+  li.title = '클릭하면 이 곡을 끼워 듣고, 끝나면 듣던 곡으로 돌아갑니다';
   li.onclick = () => playVideoNow(item);
   li.oncontextmenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
     const entries = [
-      { svg: PLAY_SVG, label: '지금 재생', action: () => playVideoNow(item) },
+      { svg: PLAY_SVG, label: '지금 재생 (끝나면 듣던 곡으로)', action: () => playVideoNow(item) },
+      ...songMenuExtras(item).slice(0, 1),
       { svg: QUEUE_ADD_SVG, label: '대기열에 추가', action: () => enqueueVideo(item) },
       { svg: LIST_PLUS_SVG, label: '재생목록에 추가…', action: () => openAddToPlaylistMenu(item, null, { x: e.clientX, y: e.clientY }) },
+      ...songMenuExtras(item).slice(1),
       '-',
     ];
     if (item.channelId) entries.push({ svg: PERSON_SVG, label: `${item.author || '게시자'} 채널 보기`, action: () => navigate('channel', { id: item.channelId }) });

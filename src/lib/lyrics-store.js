@@ -298,11 +298,19 @@ function localListIds(items) {
       if (it.type === 'folder') walk(it.items);
       else if (it.listId) {
         out.push(String(it.listId));
-        if (it.edits && Array.isArray(it.edits.added) && it.edits.added.length) out.push(`${it.listId}#added`);
+        if (editIds(it).length) out.push(`${it.listId}#added`);
       }
     }
   })(items);
   return out;
+}
+
+// 내 편집으로 담은 곡 id: 끝에 더한 곡(added) + 유튜브 링크를 합치기 전에 담아 둔 곡(head, 원본 앞에 온다)
+function editIds(it) {
+  const e = it && it.edits;
+  if (!e) return [];
+  return [...(Array.isArray(e.head) ? e.head : []), ...(Array.isArray(e.added) ? e.added : [])]
+    .map((a) => String((a && a.id) || '')).filter(Boolean);
 }
 
 // 내 편집(미러)으로 더한 곡도 로컬 재생목록 곡이다 — '<listId>#added' 가상 목록으로 색인에 둔다(수집으로는 안 들어온다)
@@ -312,9 +320,7 @@ function addedLists(items) {
     for (const it of arr || []) {
       if (!it || typeof it !== 'object') continue;
       if (it.type === 'folder') walk(it.items);
-      else if (it.listId && it.edits && Array.isArray(it.edits.added) && it.edits.added.length) {
-        out[`${it.listId}#added`] = it.edits.added.map((a) => String(a && a.id || '')).filter(Boolean);
-      }
+      else if (it.listId && editIds(it).length) out[`${it.listId}#added`] = editIds(it);
     }
   })(items);
   return out;

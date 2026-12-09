@@ -4,7 +4,7 @@
 // 전곡을 받은 뒤 재생을 누르면 재수집 없이 그 목록으로 바로 대기열을 만든다.
 import { on } from '../core/events.js';
 import { cacheTitles } from '../core/tracks.js';
-import { localPlaylist, dropRemoved, addedTail, editsSummary, removeFromLocalPlaylist, removeItem, persistAndRender } from '../core/playlists.js';
+import { localPlaylist, dropRemoved, addedTail, withHead, fetchFirstPage, isLocalOnly, editsSummary, removeFromLocalPlaylist, removeItem, persistAndRender } from '../core/playlists.js';
 import { playPlaylist, activeListId } from '../core/sources.js';
 import { enqueueVideo, playVideoNow } from '../core/queue.js';
 import { MINUS_SVG, PLUS_SVG, LIST_PLUS_SVG, INFO_SVG, PENCIL_SVG, TRASH_SVG, LINK_SVG, PERSON_SVG, QUEUE_ADD_SVG, PLAY_SVG } from '../ui/icons.js';
@@ -12,7 +12,7 @@ import { iconButton } from '../ui/dom.js';
 import { showToast } from '../ui/toast.js';
 import { openCtxMenu } from '../ui/ctx-menu.js';
 import { registerPage, navigate } from './router.js';
-import { openAddToPlaylistMenu } from './add-to-playlist.js';
+import { openAddToPlaylistMenu, songMenuExtras } from './add-to-playlist.js';
 import { openPlaylistDetail } from './playlist-detail.js';
 import { savePlaylistToLibrary, canSaveList, thumbUrl } from './library-items.js';
 import { editPlaylistInSidebar } from './sidebar.js';
@@ -35,15 +35,20 @@ function renderBrowseHead() {
   browseName.title = browseName.textContent;
   const n = browse.items.length;
   const edits = editsSummary(local);
-  browseKicker.textContent = local ? '내 보관함 · 재생목록' : browse.author ? `유튜브 재생목록 · ${browse.author}` : '유튜브 재생목록';
+  const localOnly = isLocalOnly(browse.listId);
+  browseKicker.textContent = local ? (local.liked ? '내 보관함 · 좋아요' : localOnly ? '내 보관함 · 재생목록 (유튜브 링크 없음)' : '내 보관함 · 재생목록') : browse.author ? `유튜브 재생목록 · ${browse.author}` : '유튜브 재생목록';
   browseSub.textContent = browse.error ? '곡 목록을 불러오지 못했습니다 (비공개이거나 빈 재생목록)' : browse.done ? `${n}곡${edits ? ` · ${edits}` : ''}` : `${n}곡 불러오는 중…`;
-  browseResetBtn.hidden = !(browse.done && edits);
+  browseResetBtn.hidden = !(browse.done && edits); // 링크 없는 재생목록은 editsSummary가 비어 숨는다(누르면 곡이 전부 사라진다)
   browseSaveBtn.hidden = !!local || !canSaveList(browse.listId);
   const firstId = browse.items[0] ? browse.items[0].id : browse.thumb;
   browseThumb.hidden = !firstId;
   if (firstId) browseThumb.src = thumbUrl(firstId);
-  browseStatus.hidden = !(browse.error || (n === 0 && !browse.done));
-  browseStatus.textContent = browse.error ? '곡 목록을 불러오지 못했습니다' : '불러오는 중…';
+  const emptyLocal = localOnly && browse.done && n === 0;
+  browseStatus.hidden = !(browse.error || (n === 0 && !browse.done) || emptyLocal);
+  browseStatus.textContent = browse.error ? '곡 목록을 불러오지 못했습니다'
+    : emptyLocal ? (local && local.liked ? '아직 좋아요한 곡이 없습니다 — 곡 메뉴나 하단 재생 바의 ♡로 담습니다'
+      : '빈 재생목록입니다 — 검색에서 곡을 찾아 "재생목록에 추가"로 담거나, ⋯ 메뉴에서 유튜브 재생목록을 합치세요')
+      : '불러오는 중…';
   browsePanel.classList.toggle('is-playing', browse.listId === activeListId);
 }
 
@@ -73,7 +78,7 @@ function appendBrowseRows(from) {
     author.className = 'q-author';
     author.textContent = it.author || '';
     meta.append(title, author);
-    if (it.added) {
+    if (it.added && !isLocalOnly(browse.listId)) { // 링크 없는 재생목록은 전부 내가 담은 곡이라 표시하지 않는다
       const badge = document.createElement('span');
       badge.className = 'q-badge added';
       badge.textContent = '내가 더함';
@@ -89,7 +94,7 @@ function appendBrowseRows(from) {
     if (local) {
       // 내 편집(미러): 원본은 그대로 두고 이 앱에서만 뺀다 — 원본에 새로 생긴 곡은 계속 반영된다
       const listId = browse.listId;
-      actions.appendChild(iconButton(MINUS_SVG, '이 재생목록에서 빼기 (앱 안에서만 — 원본 유튜브 재생목록은 그대로)', () => {
+      actions.appendChild(iconButton(MINUS_SVG, isLocalOnly(local) ? '이 재생목록에서 빼기' : '이 재생목록에서 빼기 (앱 안에서만 — 원본 유튜브 재생목록은 그대로)', () => {
         removeFromLocalPlaylist(local, it.id);
         if (browse && browse.listId === listId) {
           browse.items = browse.items.filter((x) => x.id !== it.id);
@@ -108,9 +113,11 @@ function appendBrowseRows(from) {
       e.stopPropagation();
       openCtxMenu(e.clientX, e.clientY, [
         { svg: PLAY_SVG, label: '여기부터 재생', action: () => playFromBrowse(false, it.id) },
-        { svg: PLAY_SVG, label: '이 곡만 지금 재생', action: () => playVideoNow(it) },
+        { svg: PLAY_SVG, label: '이 곡만 끼워 듣기 (끝나면 듣던 곡으로)', action: () => playVideoNow(it) },
+        ...songMenuExtras(it).slice(0, 1),
         { svg: QUEUE_ADD_SVG, label: '대기열에 추가', action: () => enqueueVideo(it) },
         { svg: LIST_PLUS_SVG, label: '다른 재생목록에 추가…', action: () => openAddToPlaylistMenu(it, null, { x: e.clientX, y: e.clientY }) },
+        ...songMenuExtras(it).slice(1),
       ]);
     };
     browseListEl.appendChild(li);
@@ -139,16 +146,16 @@ async function openBrowse(params) {
   renderBrowseHead();
   let first = null;
   try {
-    first = await window.playlist.fetchFirst(params.listId);
+    first = await fetchFirstPage(params.listId);
   } catch {}
   if (token !== browseToken) return;
-  if (!first || first.items.length === 0) {
+  if (!first || (first.items.length === 0 && !isLocalOnly(params.listId))) {
     browse.error = true;
     browse.done = true;
     renderBrowseHead();
     return;
   }
-  const firstItems = dropRemoved(params.listId, first.items);
+  const firstItems = withHead(params.listId, dropRemoved(params.listId, first.items));
   cacheTitles(firstItems);
   browse.items.push(...firstItems);
   appendBrowseRows(0);
@@ -205,12 +212,17 @@ function openMoreMenu(anchor) {
   if (local) {
     entries.push(
       { svg: INFO_SVG, label: '세부 정보 (내 편집 · 가사 용량)', action: () => openPlaylistDetail(local) },
-      { svg: PENCIL_SVG, label: '이름/링크 수정', action: () => editPlaylistInSidebar(local) },
+      { svg: PENCIL_SVG, label: isLocalOnly(local) && !local.liked ? '이름 수정 · 유튜브 재생목록 합치기' : '이름/링크 수정', action: () => editPlaylistInSidebar(local) },
       { svg: TRASH_SVG, label: '보관함에서 삭제', action: () => { removeItem(local); persistAndRender(); renderBrowseHead(); showToast(`"${local.name}"을(를) 보관함에서 지웠습니다`); } },
       '-'
     );
   } else if (canSaveList(browse.listId)) {
     entries.push({ svg: PLUS_SVG, label: '보관함에 저장', action: () => { savePlaylistToLibrary(browse); renderBrowseHead(); } }, '-');
+  }
+  if (isLocalOnly(browse.listId)) { // 유튜브에 없는 재생목록 — 링크 복사는 없다
+    if (entries[entries.length - 1] === '-') entries.pop();
+    if (entries.length) openCtxMenu(rect.left, rect.bottom + 6, entries);
+    return;
   }
   if (browse.channelId) entries.push({ svg: PERSON_SVG, label: `${browse.author || '게시자'} 채널 보기`, action: () => navigate('channel', { id: browse.channelId }) });
   entries.push({ svg: LINK_SVG, label: '유튜브 링크 복사', action: () => {
@@ -222,7 +234,17 @@ function openMoreMenu(anchor) {
 export function initBrowse() {
   registerPage('playlist', openBrowse);
   // 저장 재생목록에 곡을 더했을 때 그 재생목록을 보는 중이면 행을 이어 붙인다
+  // 좋아요한 곡은 최근 것이 맨 위라 이어 붙이지 않고 다시 그린다(취소하면 행도 빠진다)
+  on('likes', () => {
+    const local = browse && localPlaylist(browse.listId);
+    if (local && local.liked && !browsePanel.hidden) reloadBrowse();
+  });
+  // 유튜브 재생목록을 합친 재생목록을 보는 중이면 새 키로 다시 받는다(담아 둔 곡이 앞, 원본 곡이 뒤)
+  on('playlist:relinked', (oldId, newId) => {
+    if (browse && browse.listId === oldId) { browse.listId = newId; reloadBrowse(); }
+  });
   on('playlist:added', (pl, item) => {
+    if (pl.liked) return;
     if (browse && browse.listId === pl.listId && !browse.items.some((it) => it.id === item.id)) {
       browse.items.push({ ...item, added: true });
       appendBrowseRows(browse.items.length - 1);

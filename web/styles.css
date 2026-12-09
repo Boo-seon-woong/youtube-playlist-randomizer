@@ -1866,6 +1866,21 @@ body.immersive #lyrics-overlay-info {
   color: var(--accent);
 }
 
+#ctx-menu button.ctx-liked svg {
+  color: var(--accent);
+  fill: var(--accent);
+}
+
+/* 하단 재생 바 좋아요(♡): 누르면 '좋아요한 곡' 재생목록에 담긴다 */
+#np-like {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+#np-like svg { width: 18px; height: 18px; }
+#np-like.liked { color: var(--accent); }
+#np-like.liked svg { fill: var(--accent); }
+
 #ctx-menu .ctx-sep {
   height: 1px;
   background: rgba(255, 255, 255, 0.1);

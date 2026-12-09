@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { LyricsStore, compactEntry, lineSig } = require('../src/lib/lyrics-store');
+const { LyricsStore, compactEntry, lineSig, localListIds, addedLists } = require('../src/lib/lyrics-store');
 
 const lines = [{ time: 1000, text: '첫 줄\nfirst' }, { time: 5200, text: '둘째 줄' }];
 const v1 = { videoId: 'abcdefghijk', savedAt: '2026-10-01T00:00:00Z', doneWindows: [1], complete: true, data: { source: 'alsong', id: '123', title: 't', lines, sync: { kind: 'db-shifted' } }, augment: { x: 1 } };
@@ -59,4 +59,14 @@ test('재생목록별 용량·지우기, 1GB 한도는 오래된 곡부터', () 
   assert.equal(s.has('ccccccccccc'), false);
   assert.ok(s.has('aaaaaaaaaaa') && s.has('bbbbbbbbbbb'));
   assert.ok(s.total <= s.limitBytes);
+});
+
+test('내 편집 곡: 링크 합치기 전에 담은 곡(head)도 <listId>#added로 저장 대상', () => {
+  const pls = [
+    { type: 'playlist', listId: 'local-abc', edits: { added: [{ id: 'aaaaaaaaaaa' }], removed: [] } },
+    { type: 'folder', items: [{ type: 'playlist', listId: 'PL1', edits: { head: [{ id: 'bbbbbbbbbbb' }], added: [{ id: 'ccccccccccc' }], removed: [] } }] },
+  ];
+  assert.ok(localListIds(pls).includes('local-abc#added'));
+  assert.ok(localListIds(pls).includes('PL1#added'));
+  assert.deepEqual(addedLists(pls)['PL1#added'], ['bbbbbbbbbbb', 'ccccccccccc']);
 });

@@ -4,7 +4,7 @@ import { shuffleArray } from './util.js';
 import { titleCache, durationCache } from './tracks.js';
 import { player, playerReady, placeholder, setPendingPlay } from './player.js';
 import { queue, queueIndex, setQueue, setQueueIndex, playCurrent, fetchMissingTitles } from './queue.js';
-import { playlists, allPlaylistRefs, trackSource, dropRemoved, addedTail } from './playlists.js';
+import { playlists, allPlaylistRefs, trackSource, dropRemoved, addedTail, withHead, fetchFirstPage, isLocalOnly } from './playlists.js';
 import { accountPlaylists } from './account.js';
 import { showToast } from '../ui/toast.js';
 
@@ -14,6 +14,13 @@ export let activePlaylistThumb = ''; // 최근 재생(홈) 표지용 — 보관�
 export let activeSources = []; // 지금 대기열을 만든 재생목록들(폴더 재생이면 여럿)
 export let activeFolder = null; // 폴더 재생 중이면 그 폴더
 let loadToken = 0;
+
+// 링크 없는 재생목록에 유튜브 재생목록을 합쳐 키가 바뀐 경우 — 재생 중인 표시·곡 출처를 새 키로 옮긴다('playlist:relinked', recent.js가 부른다)
+export function renameSource(oldId, newId) {
+  if (activeListId === oldId) activeListId = newId;
+  activeSources = activeSources.map((id) => (id === oldId ? newId : id));
+  for (const [vid, src] of trackSource) if (src === oldId) trackSource.set(vid, newId);
+}
 
 // preset: 곡 구성 화면에서 넘어온 경우 — items(이미 받아둔 전곡, 있으면 재수집 생략), startId(이 곡부터)
 export function playPlaylist(listId, shuffle, preset = {}) {
@@ -57,7 +64,7 @@ export async function playSources(listIds, shuffle, preset, info) {
   if (preset.items) {
     firsts = [{ items: preset.items, cont: null }]; // 곡 구성 화면이 전곡을 이미 받아둔 경우
   } else {
-    firsts = await Promise.all(listIds.map((id) => window.playlist.fetchFirst(id).catch(() => null)));
+    firsts = await Promise.all(listIds.map((id) => fetchFirstPage(id).catch(() => null)));
   }
   if (token !== loadToken) return;
 
@@ -65,7 +72,7 @@ export async function playSources(listIds, shuffle, preset, info) {
     if (it.title) titleCache.set(it.id, { title: it.title, author: it.author || '' });
     if (it.seconds) durationCache.set(it.id, it.seconds);
   };
-  const sources = listIds.map((listId, i) => ({ listId, first: firsts[i] && { ...firsts[i], items: dropRemoved(listId, firsts[i].items) } }))
+  const sources = listIds.map((listId, i) => ({ listId, first: firsts[i] && { ...firsts[i], items: preset.items ? firsts[i].items : withHead(listId, dropRemoved(listId, firsts[i].items)) } }))
     .filter((src) => src.first && (src.first.items.length > 0 || addedTail(src.listId, new Set()).length > 0));
   trackSource.clear();
   if (sources.length > 0) {
@@ -96,10 +103,10 @@ export async function playSources(listIds, shuffle, preset, info) {
     for (const listId of listIds) {
       if (sources.some((src) => src.listId === listId)) continue;
       let retry = null;
-      try { retry = await window.playlist.fetchFirst(listId); } catch {}
+      try { retry = await fetchFirstPage(listId); } catch {}
       if (token !== loadToken) return;
       if (!retry || !retry.items.length) continue;
-      retry.items = dropRemoved(listId, retry.items);
+      retry.items = withHead(listId, dropRemoved(listId, retry.items));
       if (!retry.items.length) continue;
       retry.items.forEach(remember);
       for (const it of retry.items) {
@@ -175,7 +182,7 @@ export async function playSources(listIds, shuffle, preset, info) {
     let metaChanged = false;
     for (const src of sources) {
       for (const p of [...allPlaylistRefs(), ...accountPlaylists]) {
-        if (p.listId === src.listId && (p.thumb !== src.firstId || p.count !== src.total)) {
+        if (p.listId === src.listId && !isLocalOnly(p) && (p.thumb !== src.firstId || p.count !== src.total)) {
           p.thumb = src.firstId;
           p.count = src.total;
           metaChanged = true;
@@ -186,6 +193,9 @@ export async function playSources(listIds, shuffle, preset, info) {
       window.store.save(playlists);
       emit('library');
     }
+  } else if (listIds.length === 1 && isLocalOnly(listIds[0])) {
+    emit('queue:status', '');
+    showToast('빈 재생목록입니다 — 검색에서 곡을 찾아 "재생목록에 추가"로 담으세요');
   } else if (listIds.length === 1) {
     // 수집 실패 시 예비 경로: iframe 재생목록에서 ID 수집 (최대 200곡)
     player.cuePlaylist({ list: listIds[0] });

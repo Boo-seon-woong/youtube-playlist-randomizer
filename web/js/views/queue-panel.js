@@ -1,12 +1,12 @@
 // ── 재생 대기열 패널: 지금 재생 중인 대기열(셔플 순서 포함)을 그대로 보여 준다 ──
 import { on } from '../core/events.js';
 import { titleCache, durationCache } from '../core/tracks.js';
-import { queue, queueIndex, setQueueIndex, fallbackIds, unplayableIds, playCurrent, removeFromQueue } from '../core/queue.js';
+import { queue, queueIndex, setQueueIndex, fallbackIds, unplayableIds, playCurrent, removeFromQueue, interlude } from '../core/queue.js';
 import { trackSource, localPlaylist, removeFromLocalPlaylist } from '../core/playlists.js';
 import { TRASH_SVG, LIST_PLUS_SVG, MINUS_SVG } from '../ui/icons.js';
 import { openCtxMenu } from '../ui/ctx-menu.js';
 import { showToast } from '../ui/toast.js';
-import { openAddToPlaylistMenu } from './add-to-playlist.js';
+import { openAddToPlaylistMenu, songMenuExtras } from './add-to-playlist.js';
 
 const queueList = document.getElementById('queue-list');
 const queueCount = document.getElementById('queue-count');
@@ -60,6 +60,7 @@ function renderQueue() {
       // 대기열 편집(이번 재생만)과 재생목록 편집(내 편집 — 저장되어 다음 재생·재시작에도 유지)은 다른 작업이다 — 메뉴에서 나눠 보인다
       const entries = [
         { svg: LIST_PLUS_SVG, label: '재생목록에 더하기 (저장됨)…', action: () => openAddToPlaylistMenu(item, null, { x: e.clientX, y: e.clientY }) },
+        ...songMenuExtras(item).slice(1), // 좋아요
       ];
       const src = localPlaylist(trackSource.get(id));
       if (src) {
@@ -80,6 +81,14 @@ function renderQueue() {
     };
     if (unplayableIds.has(id)) decorateUnplayable(li);
     else if (fallbackIds.has(id)) decorateFallback(li);
+    if (interlude && id === interlude.id && (i === queueIndex || queue[queueIndex] !== interlude.id)) {
+      // 끼워 듣기 곡: 끝나면 대기열에서 빠지고 바로 위 곡(듣던 곡)의 멈춘 자리로 돌아간다
+      const badge = document.createElement('span');
+      badge.className = 'q-badge';
+      badge.textContent = '끼워 듣기';
+      author.prepend(badge);
+      li.title = `${li.title} — 끼워 듣는 곡: 끝나면 듣던 곡으로 돌아갑니다`;
+    }
     queueList.appendChild(li);
   });
   updateQueueHighlight();

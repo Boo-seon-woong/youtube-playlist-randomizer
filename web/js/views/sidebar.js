@@ -2,7 +2,7 @@
 // 행 클릭은 곡 구성 보기(browse), 재생은 행의 재생/셔플 버튼·우클릭 메뉴로.
 import { on } from '../core/events.js';
 import { extractListId } from '../core/util.js';
-import { playlists, findLocation, removeItem, persistAndRender, fetchMissingMeta, editsSummary } from '../core/playlists.js';
+import { playlists, findLocation, removeItem, persistAndRender, fetchMissingMeta, editsSummary, allPlaylistRefs, isLocalOnly, newLocalListId, linkYouTubePlaylist } from '../core/playlists.js';
 import { activeListId, activeSources, activeFolder, playPlaylist, playFolder } from '../core/sources.js';
 import { accountState, accountPlaylists, accountLoading, refreshAccountPlaylists, doLogout } from '../core/account.js';
 import { syncAddForm, layout, applyLayout } from '../core/layout.js';
@@ -10,6 +10,7 @@ import { saveSettings } from '../core/settings.js';
 import { PENCIL_SVG, TRASH_SVG, FOLDER_SVG, FOLDER_OPEN_SVG, SHUFFLE_SVG, PLAY_SVG, PLUS_SVG, PERSON_SVG, REFRESH_SVG, LOGOUT_SVG, LIST_PLUS_SVG, INFO_SVG, LIST_SVG, PALETTE_SVG, OPEN_SVG } from '../ui/icons.js';
 import { iconButton } from '../ui/dom.js';
 import { openCtxMenu } from '../ui/ctx-menu.js';
+import { showToast } from '../ui/toast.js';
 import { makeDraggable, makeDropTarget } from './sidebar-dnd.js';
 import { openPlaylistPage, openFolderPage, buildCover, folderColorEntries, countPlaylists } from './library-items.js';
 import { openPlaylistDetail } from './playlist-detail.js';
@@ -81,7 +82,7 @@ export function playlistMenuEntries(pl) {
       { svg: FOLDER_SVG, label: '같은 위치에 새 폴더', action: () => { const loc = findLocation(pl); createFolder(loc.arr, loc.index + 1); } },
       '-',
       { svg: INFO_SVG, label: '세부 정보 (내 편집 · 가사 용량)', action: () => openPlaylistDetail(pl) },
-      { svg: PENCIL_SVG, label: '이름/링크 수정', action: () => editPlaylistInSidebar(pl) },
+      { svg: PENCIL_SVG, label: isLocalOnly(pl) && !pl.liked ? '이름 수정 · 유튜브 재생목록 합치기…' : '이름/링크 수정', action: () => editPlaylistInSidebar(pl) },
       { svg: TRASH_SVG, label: '삭제', action: () => { removeItem(pl); persistAndRender(); } }
     );
   }
@@ -105,7 +106,8 @@ export function createFolder(arr, index) {
 }
 
 // 새 재생목록을 arr의 index 자리(생략 시 맨 뒤)에 — 우클릭한 위치에 바로 이름·링크 입력란을 연다(예전엔 늘 맨 위 목록 끝에 생겼다).
-// 링크를 넣고 저장하기 전까지는 자리만 있고, 취소하면 자리째 지운다.
+// 링크는 선택: 비워 두면 앱 안에서만 쓰는 재생목록(local-…)이 되고, 나중에 링크를 넣으면 그 유튜브 재생목록을 합친다.
+// 저장하기 전까지는 자리만 있고, 취소하면 자리째 지운다.
 let newPlaylistItem = null;
 export function createPlaylistAt(arr, index) {
   if (newPlaylistItem) removeItem(newPlaylistItem); // 입력 중이던 다른 새 자리는 버린다
@@ -170,10 +172,11 @@ function buildEditForm(item) {
   nameIn.placeholder = item.type === 'folder' ? '폴더 이름' : '플레이리스트 이름';
   form.appendChild(nameIn);
   let urlIn = null;
-  if (item.type === 'playlist') {
+  const linkOptional = item.type === 'playlist' && (item === newPlaylistItem || isLocalOnly(item));
+  if (item.type === 'playlist' && !item.liked) { // 좋아요한 곡에는 유튜브 재생목록을 합치지 않는다
     urlIn = document.createElement('input');
-    urlIn.value = item.url;
-    urlIn.placeholder = '유튜브 재생목록 링크';
+    urlIn.value = item.url || '';
+    urlIn.placeholder = linkOptional ? '유튜브 재생목록 링크 (선택 — 넣으면 그 재생목록 곡을 합칩니다)' : '유튜브 재생목록 링크';
     form.appendChild(urlIn);
   }
   const err = document.createElement('p');
@@ -202,27 +205,43 @@ function buildEditForm(item) {
       err.hidden = false;
       return;
     }
+    let merged = 0;
+    const wasNew = item === newPlaylistItem;
     if (urlIn) {
       const url = urlIn.value.trim();
-      const listId = extractListId(url);
-      if (!listId) {
-        err.textContent = '유효한 재생목록 링크가 아닙니다 (list= 파라미터 필요)';
+      const listId = url ? extractListId(url) : null;
+      if (!url && linkOptional) {
+        // 링크 없이 — 앱 안에서만 쓰는 재생목록
+        if (!item.listId) { item.listId = newLocalListId(); item.count = 0; }
+      } else if (!listId) {
+        err.textContent = url ? '유효한 재생목록 링크가 아닙니다 (list= 파라미터 필요)' : '유튜브 재생목록 링크를 입력하세요';
         err.hidden = false;
         return;
+      } else if (isLocalOnly(item)) {
+        if (allPlaylistRefs().some((p) => p !== item && p.listId === listId)) {
+          err.textContent = '이 유튜브 재생목록은 이미 보관함에 있습니다';
+          err.hidden = false;
+          return;
+        }
+        merged = ((item.edits && item.edits.added) || []).length;
+        linkYouTubePlaylist(item, url, listId); // 담아 둔 곡은 앞에, 유튜브 재생목록 곡은 그 뒤에
+      } else {
+        if (item.listId !== listId) {
+          // 다른 재생목록으로 바뀌면 썸네일/곡 수 다시 수집
+          delete item.thumb;
+          delete item.count;
+        }
+        item.url = url;
+        item.listId = listId;
       }
-      if (item.listId !== listId) {
-        // 다른 재생목록으로 바뀌면 썸네일/곡 수 다시 수집
-        delete item.thumb;
-        delete item.count;
-      }
-      item.url = url;
-      item.listId = listId;
     }
     item.name = name;
     if (item === newPlaylistItem) newPlaylistItem = null;
     editingItem = null;
     persistAndRender();
     fetchMissingMeta();
+    if (merged) showToast(`유튜브 재생목록을 합쳤습니다 — 담아 둔 ${merged}곡이 앞에 옵니다`);
+    else if (wasNew && isLocalOnly(item)) showToast('재생목록을 만들었습니다 — 곡 메뉴의 "재생목록에 추가"로 담으세요');
   };
   return form;
 }
@@ -253,7 +272,7 @@ function buildPlaylistRow(pl, depth) {
   name.title = pl.url;
   const sub = document.createElement('span');
   sub.className = 'pl-sub';
-  sub.textContent = (pl.count != null ? `재생목록 · ${pl.count}곡` : '재생목록') + (editsSummary(pl) ? ' · 내 편집' : '');
+  sub.textContent = (pl.count != null ? `${pl.liked ? '좋아요' : '재생목록'} · ${pl.count}곡` : '재생목록') + (editsSummary(pl) ? ' · 내 편집' : '');
   meta.append(name, sub);
 
   // 행 클릭은 곡 구성 보기이므로, 바로 재생하는 버튼을 따로 둔다 (중앙을 최소화한 상태에서도 재생 가능)
@@ -262,15 +281,18 @@ function buildPlaylistRow(pl, depth) {
   const shuffleBtn = iconButton(SHUFFLE_SVG, '셔플 재생', () => playPlaylist(pl.listId, true));
   li.append(thumb, meta, playBtn, shuffleBtn);
   if (!pl.account) {
-    const editBtn = iconButton(PENCIL_SVG, '이름/링크 수정', () => {
+    const editBtn = iconButton(PENCIL_SVG, isLocalOnly(pl) && !pl.liked ? '이름 수정 · 유튜브 재생목록 합치기' : '이름/링크 수정', () => {
       editingItem = pl;
       renderList();
     });
-    const deleteBtn = iconButton(TRASH_SVG, '삭제', () => {
-      removeItem(pl);
-      persistAndRender();
-    });
-    li.append(editBtn, deleteBtn);
+    li.append(editBtn);
+    if (!pl.liked) { // 좋아요한 곡은 실수로 지우지 않게 행 버튼에서 빼고 우클릭 메뉴로만
+      const deleteBtn = iconButton(TRASH_SVG, '삭제', () => {
+        removeItem(pl);
+        persistAndRender();
+      });
+      li.append(deleteBtn);
+    }
   }
   li.title = `${pl.name} — 클릭하여 열기 · 우클릭으로 더 보기`; // 레일에서는 이름이 안 보인다
   li.onclick = () => openPlaylistPage(pl); // 바로 재생하지 않고 재생목록 화면을 연다 — 재생은 그 화면이나 행의 버튼으로
@@ -412,10 +434,10 @@ export function initSidebar() {
     const name = nameInput.value.trim();
     const url = urlInput.value.trim();
     if (!name) return showError('플레이리스트 이름을 입력하세요');
-    const listId = extractListId(url);
+    const listId = url ? extractListId(url) : newLocalListId(); // 링크는 선택 — 없으면 앱 안에서만 쓰는 재생목록
     if (!listId) return showError('유효한 재생목록 링크가 아닙니다 (list= 파라미터 필요)');
     showError('');
-    playlists.push({ type: 'playlist', name, url, listId });
+    playlists.push(url ? { type: 'playlist', name, url, listId } : { type: 'playlist', name, listId, count: 0 });
     await window.store.save(playlists);
     nameInput.value = '';
     urlInput.value = '';

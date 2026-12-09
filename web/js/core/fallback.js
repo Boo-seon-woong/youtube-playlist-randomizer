@@ -57,7 +57,7 @@ function selectFallbackSession(partition) {
   previous.replaceWith(view);
 }
 
-export function startFallback(id) {
+export function startFallback(id, startSeconds = 0) {
   absorbElementFullscreen();
   selectFallbackSession(accountFallbackIds.has(id) ? '' : guestPartition());
   fallbackActive = true;
@@ -74,7 +74,7 @@ export function startFallback(id) {
   // 광고 소리 차단은 호스트 단에서: 워치페이지가 뜨는 순간부터 웹뷰 오디오를 통째로 막고,
   // 주입 스크립트가 "광고 아님"을 알려올 때만 연다 → 주입 전 프리롤·광고 사이 전환 구간도 새지 않는다
   fallbackAdGate(true);
-  loadFallbackPage(fallbackView, id);
+  loadFallbackPage(fallbackView, id, startSeconds);
   emit('queue:current');
   const info = titleCache.get(id);
   setNowPlaying(id, (info && info.title) || id, (info && info.author) || '', true);
@@ -86,7 +86,7 @@ export function startFallback(id) {
 
 // 웹뷰가 붙고 main이 광고 제거(네트워크 단계) 준비와 서비스 워커 정리를 끝낸 뒤에 곡을 연다 — 먼저 열면 첫 응답을 놓치고,
 // 서비스 워커가 응답한 탐색은 가로채지 못한다. 기다리는 동안 이전 곡 페이지는 about:blank로 내려 소리가 섞이지 않게 한다.
-async function loadFallbackPage(view, id) {
+async function loadFallbackPage(view, id, startSeconds = 0) {
   let wcId = null;
   try {
     wcId = view.getWebContentsId();
@@ -99,7 +99,8 @@ async function loadFallbackPage(view, id) {
   // 준비가 3초 안에 안 끝나면 그냥 연다 — 곡이 영영 안 열리는 것보다 광고가 남는 편이 낫다(소리는 오디오 게이트가 막는다)
   try { await Promise.race([window.fallbackctl.prepare(wcId), new Promise((resolve) => setTimeout(resolve, 3000))]); } catch {}
   if (view !== fallbackView || !fallbackActive || fallbackVideoId !== id) return; // 그 사이 다른 곡·세션으로 바뀌었다
-  view.src = `https://www.youtube.com/watch?v=${id}`;
+  const t = Math.floor(startSeconds || 0);
+  view.src = `https://www.youtube.com/watch?v=${id}${t > 0 ? `&t=${t}s` : ''}`; // 끼워 듣기에서 돌아올 때 멈춘 자리부터
 }
 
 export function stopFallback() {

@@ -21,3 +21,5 @@ export const PALETTE_SVG = '<svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 
 export const OPEN_SVG = '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
 export const QUEUE_ADD_SVG = '<svg viewBox="0 0 24 24"><path d="M3 6h12M3 12h12M3 18h7"/><path d="M15 14.5v6.5l5.5-3.25z"/></svg>';
 export const dotSvg = (color) => `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="${color || 'none'}" stroke="${color || 'currentColor'}"/></svg>`;
+export const HEART_SVG = '<svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>';
+export const PLAY_NEXT_SVG = '<svg viewBox="0 0 24 24"><path d="M3 6h10M3 12h10M3 18h6"/><path d="M15 13l6 4-6 4z"/></svg>';

@@ -2,19 +2,38 @@
 // 저장한 재생목록은 사이드바와 같은 폴더 구조로 보인다(폴더를 눌러 메뉴 안에서 펼치기 — 사이드바의 열림 상태는 건드리지 않음).
 // 맨 위에는 지금 듣고 있는 곡의 재생목록(폴더 재생이면 그 곡을 가져온 재생목록)에 바로 더하는 항목.
 import { emit } from '../core/events.js';
-import { queue, queueIndex } from '../core/queue.js';
-import { playlists, allPlaylistRefs, trackSource, addToLocalPlaylist } from '../core/playlists.js';
+import { queue, queueIndex, playNextVideo } from '../core/queue.js';
+import { playlists, allPlaylistRefs, trackSource, addToLocalPlaylist, isLocalOnly, isLiked, toggleLike, newLocalListId, persistAndRender } from '../core/playlists.js';
 import { activeListId } from '../core/sources.js';
 import { accountState, accountPlaylists } from '../core/account.js';
-import { PLAY_SVG, FOLDER_SVG, FOLDER_OPEN_SVG, LIST_PLUS_SVG } from '../ui/icons.js';
+import { PLAY_SVG, FOLDER_SVG, FOLDER_OPEN_SVG, LIST_PLUS_SVG, PLUS_SVG, HEART_SVG, PLAY_NEXT_SVG } from '../ui/icons.js';
+import { editPlaylistInSidebar } from './sidebar.js';
 import { ctxMenu, openCtxMenu } from '../ui/ctx-menu.js';
 import { showToast } from '../ui/toast.js';
+
+// 곡 메뉴 공통 항목: 다음에 재생(대기열에 남는다) · 좋아요
+export function songMenuExtras(item) {
+  const liked = isLiked(item.id);
+  return [
+    { svg: PLAY_NEXT_SVG, label: '다음에 재생', action: () => playNextVideo(item) },
+    { svg: HEART_SVG, cls: liked ? 'ctx-liked' : '', label: liked ? '좋아요 취소' : '좋아요', action: () => showToast(toggleLike(item) ? '좋아요한 곡에 담았습니다' : '좋아요를 취소했습니다') },
+  ];
+}
+
+// 새 재생목록(유튜브 링크 없이)을 만들어 이 곡을 담고, 사이드바에서 바로 이름을 고치게 한다
+function createWithItem(item) {
+  const pl = { type: 'playlist', name: '새 재생목록', listId: newLocalListId(), count: 0 };
+  playlists.push(pl);
+  addToLocalPlaylist(pl, item);
+  persistAndRender();
+  editPlaylistInSidebar(pl);
+  showToast('새 재생목록에 담았습니다 — 사이드바에서 이름을 정하세요');
+}
 
 export function openAddToPlaylistMenu(item, anchor, at) {
   const locals = allPlaylistRefs().filter((p) => p.listId);
   // 좋아요 표시 목록(LL)은 추가 API가 없어 제외
   const accounts = accountState.loggedIn ? accountPlaylists.filter((p) => p.listId !== 'LL') : [];
-  if (locals.length === 0 && accounts.length === 0) return showToast('추가할 재생목록이 없습니다 — 먼저 재생목록을 저장하세요');
   const rect = anchor ? anchor.getBoundingClientRect() : null;
   const x = at ? at.x : rect.left;
   const y = at ? at.y : rect.bottom + 4;
@@ -22,7 +41,7 @@ export function openAddToPlaylistMenu(item, anchor, at) {
   const addLocal = (p) => {
     if (trackSource.get(item.id) === p.listId) return showToast(`이미 "${p.name}"에 있는 곡입니다`);
     addToLocalPlaylist(p, item);
-    showToast(`재생목록 "${p.name}"에 더했습니다 — 다음에 틀어도 들어 있습니다 (원본 유튜브 재생목록은 그대로)`);
+    showToast(isLocalOnly(p) ? `재생목록 "${p.name}"에 담았습니다` : `재생목록 "${p.name}"에 더했습니다 — 다음에 틀어도 들어 있습니다 (원본 유튜브 재생목록은 그대로)`);
   };
   const addAccount = async (p) => {
     let result = null;
@@ -86,6 +105,8 @@ export function openAddToPlaylistMenu(item, anchor, at) {
       }
     };
     walk(playlists, 0);
+    if (entries.length) entries.push('-');
+    entries.push({ svg: PLUS_SVG, label: '새 재생목록 만들어 담기', action: () => createWithItem(item) });
     if (accounts.length) {
       if (entries.length) entries.push('-');
       entries.push({

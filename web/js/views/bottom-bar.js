@@ -5,6 +5,9 @@
 import { on } from '../core/events.js';
 import { lyricsPublishedState, lyricsProgressNow } from '../core/now-playing.js';
 import { prevTrack, nextTrack, togglePlayback, reshuffleQueue, seekToFraction } from '../core/queue.js';
+import { isLiked, toggleLike } from '../core/playlists.js';
+import { durationCache } from '../core/tracks.js';
+import { showToast } from '../ui/toast.js';
 import { setText, formatClock } from '../ui/dom.js';
 import { lyricsViewOn, setLyricsView } from '../core/lyrics-view.js';
 import { navigate, currentRoute } from './router.js';
@@ -13,6 +16,16 @@ const npThumb = document.getElementById('np-thumb');
 const npTitle = document.getElementById('np-title');
 const npArtist = document.getElementById('np-artist');
 const npBadge = document.getElementById('np-badge');
+const npLike = document.getElementById('np-like');
+let npItem = null; // 하단 바에 보이는 곡 { id, title, author } — 좋아요 대상
+
+function paintLike() {
+  const on = !!(npItem && isLiked(npItem.id));
+  npLike.hidden = !npItem;
+  npLike.classList.toggle('liked', on);
+  npLike.setAttribute('aria-pressed', String(on));
+  npLike.title = on ? '좋아요 취소' : '좋아요 (좋아요한 곡 재생목록에 담기)';
+}
 
 // 하단 재생 바의 현재 곡 표시. id가 없으면 썸네일 없이 메시지만 보여준다.
 function paintNowPlaying(id, title, author, badge) {
@@ -26,6 +39,8 @@ function paintNowPlaying(id, title, author, badge) {
   npTitle.title = title || '';
   npArtist.textContent = author || '';
   npBadge.hidden = !badge;
+  npItem = id ? { id, title: title || '', author: author || '' } : null;
+  paintLike();
 }
 
 const playBtn = document.getElementById('play-btn');
@@ -56,6 +71,14 @@ function paintProgressBar() {
 
 export function initBottomBar() {
   on('nowplaying', paintNowPlaying);
+  on('likes', paintLike);
+  on('library', paintLike); // 좋아요한 곡 재생목록을 지우거나 곡을 뺀 경우
+  npLike.addEventListener('click', (e) => {
+    e.stopPropagation(); // #np 클릭은 지금 재생 화면 열기
+    if (!npItem) return;
+    const liked = toggleLike({ ...npItem, seconds: durationCache.get(npItem.id) || 0 });
+    showToast(liked ? '좋아요한 곡에 담았습니다' : '좋아요를 취소했습니다');
+  });
   on('np:badge', (text) => { npBadge.textContent = text; });
 
   document.getElementById('prev-btn').addEventListener('click', prevTrack);

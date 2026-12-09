@@ -62,7 +62,7 @@
 
       <form id="add-form">
         <input id="name-input" type="text" placeholder="재생목록 이름" autocomplete="off" />
-        <input id="url-input" type="text" placeholder="유튜브 재생목록 링크 붙여넣기" autocomplete="off" />
+        <input id="url-input" type="text" placeholder="유튜브 재생목록 링크 (선택)" autocomplete="off" />
         <div class="form-buttons">
           <button type="submit" id="save-btn">보관함에 저장</button>
           <button type="button" id="play-now-btn">바로 재생</button>
@@ -330,6 +330,7 @@
         <div id="np-title"></div>
         <div id="np-sub"><span id="np-badge" hidden>직접 재생</span><span id="np-tr-badge" class="tr-badge" hidden>번역 결과</span><span id="np-artist"></span></div>
       </div>
+      <button id="np-like" class="ctl-btn" title="좋아요" aria-label="좋아요" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg></button>
     </div>
     <div id="controls-center">
       <div id="transport">
