@@ -28,11 +28,10 @@ function toggleLyricsClickThrough() {
 }
 
 // 볼륨은 렌더러가 소유하므로(임베드/직접 재생 양쪽에 적용) 단계 변경을 요청하고,
-// 새 값이 상태로 돌아오면 가사 창에 띄운다 — 게임 중에는 앱의 볼륨 슬라이더가 보이지 않기 때문.
+// 렌더러가 처리한 뒤 'lyrics:volume-flash'로 알려 오면 가사 창에 띄운다(앱 화면에는 렌더러가 직접 — volume-hud.js).
 
 function toggleMuteHotkey() {
   if (!ctx.mainWindow || ctx.mainWindow.isDestroyed()) return;
-  L.pendingVolumeFlash = true; // 새 볼륨(0 또는 복원값)을 가사 창에 잠깐 띄운다
   ctx.mainWindow.webContents.send('lyrics:control', 'mute-toggle');
 }
 
@@ -48,7 +47,6 @@ function stepMasterVolume(delta) {
   if (!repeating) volStepHoldStart = now;
   volStepLast = now;
   const step = !repeating ? 1 : now - volStepHoldStart > 1500 ? 8 : 4;
-  L.pendingVolumeFlash = true;
   ctx.mainWindow.webContents.send('lyrics:control', 'volume-step', delta * step);
 }
 

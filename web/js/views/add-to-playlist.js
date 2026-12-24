@@ -40,7 +40,7 @@ export function openAddToPlaylistMenu(item, anchor, at) {
 
   const addLocal = (p) => {
     if (trackSource.get(item.id) === p.listId) return showToast(`이미 "${p.name}"에 있는 곡입니다`);
-    addToLocalPlaylist(p, item);
+    if (!addToLocalPlaylist(p, item)) return showToast(`이미 "${p.name}"에 있는 곡입니다`);
     showToast(isLocalOnly(p) ? `재생목록 "${p.name}"에 담았습니다` : `재생목록 "${p.name}"에 더했습니다 — 다음에 틀어도 들어 있습니다 (원본 유튜브 재생목록은 그대로)`);
   };
   const addAccount = async (p) => {

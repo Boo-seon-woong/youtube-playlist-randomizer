@@ -165,16 +165,18 @@ export function addedTail(listId, seenIds) {
   return e && e.added ? e.added.filter((it) => !seenIds.has(it.id) && !removed.has(it.id)).map((it) => ({ ...it, added: true })) : [];
 }
 
+// 이미 담은 곡이면 아무것도 바꾸지 않고 false
 export function addToLocalPlaylist(pl, item) {
+  if (pl.liked) return isLiked(item.id) ? false : toggleLike(item);
   const e = pl.edits || (pl.edits = { added: [], removed: [] });
+  if ([...(e.head || []), ...e.added].some((it) => it.id === item.id)) return false;
   e.removed = e.removed.filter((id) => id !== item.id);
-  if (!e.added.some((it) => it.id === item.id) && !(e.head || []).some((it) => it.id === item.id)) {
-    e.added.push({ id: item.id, title: item.title || '', author: item.author || '', seconds: item.seconds || durationCache.get(item.id) || 0 });
-  }
+  e.added.push({ id: item.id, title: item.title || '', author: item.author || '', seconds: item.seconds || durationCache.get(item.id) || 0 });
   if (isLocalOnly(pl)) refreshLocalMeta(pl);
   else if (pl.count != null) pl.count += 1;
   persistAndRender();
   emit('playlist:added', pl, item); // 그 재생목록의 곡 구성을 보는 중이면 행을 이어 붙인다
+  return true;
 }
 
 export function removeFromLocalPlaylist(pl, id) {

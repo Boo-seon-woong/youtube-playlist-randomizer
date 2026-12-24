@@ -12,5 +12,4 @@ module.exports = {
   store: null, // LyricsStore — 게스트 로컬 재생목록 곡만 (lyrics/index.js init에서 만든다)
   asrReady: false, // 음성 인식 실행 파일·모델이 있다
   // 볼륨은 렌더러가 소유하므로 단축키는 단계 변경만 요청하고, 새 값이 상태로 돌아오면 가사 창에 띄운다
-  pendingVolumeFlash: false,
 };

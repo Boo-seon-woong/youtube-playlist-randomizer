@@ -76,12 +76,12 @@ function renderQueue() {
           },
         });
       }
-      entries.push('-', { svg: TRASH_SVG, label: '대기열에서만 빼기 (이번 재생만)', action: () => { const at = queue.indexOf(id); if (at >= 0) removeFromQueue(at); } });
+      entries.push('-', { svg: TRASH_SVG, label: '대기열에서만 빼기 (이번 재생만)', action: () => { const at = queue[i] === id ? i : queue.indexOf(id); if (at >= 0) removeFromQueue(at); } });
       openCtxMenu(e.clientX, e.clientY, entries);
     };
     if (unplayableIds.has(id)) decorateUnplayable(li);
     else if (fallbackIds.has(id)) decorateFallback(li);
-    if (interlude && id === interlude.id && (i === queueIndex || queue[queueIndex] !== interlude.id)) {
+    if (interlude && i === interlude.at) {
       // 끼워 듣기 곡: 끝나면 대기열에서 빠지고 바로 위 곡(듣던 곡)의 멈춘 자리로 돌아간다
       const badge = document.createElement('span');
       badge.className = 'q-badge';

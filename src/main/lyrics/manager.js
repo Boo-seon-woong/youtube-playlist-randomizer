@@ -11,7 +11,7 @@ const { saveLyricsToStore, saveNotFound, loadStoredLyrics, connectStoredLyrics, 
 const { baseLyrics, augmentForeignLyrics, reapplyForeignMode, ensureAugmented } = require('./foreign');
 const {
   LYRICS_TOP_LEVEL, sendLyricsToWindow, sendLyricsSettingsToMain, saveLyricsBounds, pulseLyricsOutline, keepLyricsOnTop,
-  applyLyricsClickThrough, sendLyricsFlash,
+  applyLyricsClickThrough,
 } = require('./window');
 const { sendLyricsOffset } = require('./offsets');
 const { fetchVideoMusicInfo } = require('../youtube/video');
@@ -172,11 +172,6 @@ function updateLyricsState(data) {
     coverUrl: String(data.coverUrl || ''),
     volume: Math.max(0, Math.min(100, Number.isFinite(Number(data.volume)) ? Number(data.volume) : 100)),
   };
-  if (L.pendingVolumeFlash && next.volume !== L.state.volume) {
-    L.pendingVolumeFlash = false;
-    // 0은 음소거 표시로 — "볼륨 0"보다 상태가 분명하다 (Alt+' 토글)
-    sendLyricsFlash(next.volume === 0 ? '🔇 음소거' : `🔊 볼륨 ${Math.round(next.volume)}`);
-  }
   const key = lyricStateKey(next);
   const keyChanged = key !== L.key;
   L.state = next;

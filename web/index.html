@@ -434,6 +434,11 @@
   </div>
 
   <div id="ctx-menu" hidden></div>
+  <div id="volume-hud" role="status" aria-live="polite">
+    <svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path class="hud-wave" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/><path class="hud-mute" d="m16 9 6 6M22 9l-6 6"/></svg>
+    <div id="volume-hud-track"><div id="volume-hud-fill"></div></div>
+    <span id="volume-hud-value"></span>
+  </div>
   <div id="toast"></div>
 
   <script src="https://www.youtube.com/iframe_api"></script>

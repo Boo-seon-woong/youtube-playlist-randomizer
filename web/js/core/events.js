@@ -14,6 +14,7 @@
 //   'show-player'        재생/전체화면이 시작됨 → 중앙의 곡 구성 오버레이를 닫는다
 //   'sources'            새 재생목록(묶음)이 재생됨 → 추천 패널이 열려 있으면 다시 불러온다
 //   'playlist:added'(pl, item)  저장 재생목록에 곡을 더함 → 그 재생목록을 보는 중이면 행 추가
+//   'volume:show'        볼륨을 만지는 중(값이 그대로여도) → 화면에 볼륨 표시
 //   'volume' / 'theme' / 'lyrics-view' / 'lyrics-settings' / 'adblock'  설정 화면 다시 칠하기
 
 const handlers = new Map();

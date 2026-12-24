@@ -139,6 +139,7 @@ async function openBrowse(params) {
     author: params.author || '',
     channelId: params.channelId || '',
     items: [],
+    cont: null, // 다음 페이지 자리 — 덜 받은 채로 재생을 누르면 여기서부터 이어받는다
     done: false,
     error: false,
   };
@@ -158,6 +159,7 @@ async function openBrowse(params) {
   const firstItems = withHead(params.listId, dropRemoved(params.listId, first.items));
   cacheTitles(firstItems);
   browse.items.push(...firstItems);
+  browse.cont = first.cont;
   appendBrowseRows(0);
   renderBrowseHead();
   let cont = first.cont;
@@ -173,6 +175,7 @@ async function openBrowse(params) {
     cacheTitles(pageItems);
     const from = browse.items.length;
     browse.items.push(...pageItems);
+    browse.cont = more.cont;
     appendBrowseRows(from);
     renderBrowseHead();
     cont = more.cont;
@@ -189,11 +192,12 @@ async function openBrowse(params) {
   renderBrowseHead();
 }
 
-// 재생목록 화면의 재생/셔플/곡 클릭 → 대기열 교체. 전곡을 이미 받았으면 재수집 없이 바로 재생.
+// 재생목록 화면의 재생/셔플/곡 클릭 → 대기열 교체. 받아 둔 곡으로 바로 시작하고, 덜 받았으면 나머지만 이어받는다
+// (예전엔 덜 받은 상태면 첫 페이지부터 다시 받아, 100곡 뒤의 곡을 눌러도 1번 곡이 나왔다).
 function playFromBrowse(shuffle, startId) {
   if (!browse) return;
   const info = { name: browse.name, thumb: (browse.items[0] && browse.items[0].id) || browse.thumb || '' };
-  const preset = browse.done && !browse.error ? { items: browse.items.slice(), startId, ...info } : { startId, ...info };
+  const preset = browse.items.length && !browse.error ? { items: browse.items.slice(), cont: browse.done ? null : browse.cont, startId, ...info } : { startId, ...info };
   playPlaylist(browse.listId, shuffle, preset);
 }
 

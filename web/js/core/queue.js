@@ -24,38 +24,37 @@ export function setQueue(ids) { queue = ids; interlude = null; }
 // ── 끼워 듣기: 검색·추천에서 고른 곡을 한 곡만 듣고, 끝나면 듣던 재생목록의 원래 곡·멈춘 자리로 돌아간다 ──
 // 예전엔 현재 곡 뒤에 끼워 넣고 그대로 남겨, 듣던 재생목록에 검색한 곡이 섞여 들어간 채 이어졌다(사용자 지적).
 // 곡은 대기열에 잠시 들어가지만(곡 전환·직접 재생·가사 장치를 그대로 쓰려고) 끝나거나 다음/이전을 누르면 빠진다.
-// { id: 끼워 든 곡, returnId: 돌아갈 곡, resumeSec: 돌아가서 이어 들을 위치(초) }
+// { id: 끼워 든 곡, at: 대기열에서의 위치, returnId: 돌아갈 곡, resumeSec: 돌아가서 이어 들을 위치(초) }
+// 자리는 영상 id가 아니라 위치(at)로 안다 — 끼워 든 곡이나 듣던 곡이 대기열에 한 번 더 있으면 id로는 엉뚱한 줄이 빠진다
 export let interlude = null;
 
-function interludeIndex() {
-  if (!interlude) return -1;
-  return queue[queueIndex] === interlude.id ? queueIndex : queue.indexOf(interlude.id);
+// 대기열 pos 자리에 곡을 넣는다. 지금 곡·끼워 든 곡보다 앞이면 그 위치도 한 칸 민다
+export function insertIntoQueue(pos, id) {
+  queue.splice(pos, 0, id);
+  if (pos <= queueIndex) queueIndex++;
+  if (interlude && pos <= interlude.at) interlude.at++;
 }
 
-// 끼워 든 곡을 대기열에서 빼고 원래 곡으로 돌아간다. resume=false면 위치만 되돌리고 재생은 부른 쪽이 한다
-function endInterlude(resume = true) {
+// 끼워 든 곡을 대기열에서 뺀다(재생은 건드리지 않음)
+function dropInterlude() {
   const it = interlude;
   interlude = null;
-  const at = queue[queueIndex] === it.id ? queueIndex : queue.indexOf(it.id);
-  if (at >= 0) {
-    queue.splice(at, 1);
-    if (at < queueIndex) queueIndex--;
-  }
-  const back = queue.indexOf(it.returnId);
-  if (!resume) {
-    if (queueIndex >= queue.length) queueIndex = Math.max(0, queue.length - 1);
-    emit('queue');
-    return;
-  }
-  if (back < 0 || !queue.length) { // 돌아갈 곡이 없어졌다(대기열을 지운 경우 등)
-    if (queueIndex >= queue.length) queueIndex = Math.max(0, queue.length - 1);
-    emit('queue');
-    if (queue.length) playCurrent();
-    return;
-  }
-  queueIndex = back;
+  queue.splice(it.at, 1);
+  if (it.at < queueIndex) queueIndex--;
+  return it;
+}
+
+// 끼워 든 곡을 빼고 듣던 곡의 멈춘 자리로 돌아간다. 듣던 곡이 그사이 대기열에서 빠졌으면 그 다음 곡부터
+function endInterlude() {
+  const it = dropInterlude();
+  const back = it.at > 0 ? queue.lastIndexOf(it.returnId, it.at - 1) : -1;
+  queueIndex = back >= 0 ? back : it.at < queue.length ? it.at : queue.length ? 0 : -1;
   emit('queue');
-  playCurrent(it.resumeSec);
+  if (!queue.length) {
+    try { player.stopVideo(); } catch {}
+    return;
+  }
+  playCurrent(back >= 0 ? it.resumeSec : 0);
 }
 export function setQueueIndex(i) { queueIndex = i; }
 
@@ -89,10 +88,9 @@ export function playCurrent(startSeconds = 0) {
   // 임베드 프레임에 유튜브 자체 UI 숨김 CSS를 다시 심는다 (프레임이 새로 준비됐을 수 있다)
   try { window.appinfo.refreshEmbedChrome(); } catch {}
   // 끼워 든 곡이 아닌 곡으로 옮겨 갔다(대기열에서 다른 곡을 누름 등) — 끼워 든 곡은 대기열에서 뺀다
-  if (interlude && queue[queueIndex] !== interlude.id) {
-    const keep = queue[queueIndex];
-    endInterlude(false);
-    queueIndex = Math.max(0, queue.indexOf(keep));
+  if (interlude && queueIndex !== interlude.at) {
+    dropInterlude();
+    emit('queue');
   }
   if (queueIndex < 0 || queueIndex >= queue.length) return;
   if (!playerReady) {
@@ -123,7 +121,7 @@ export function playCurrent(startSeconds = 0) {
     if (!fallbackActive && queue[queueIndex] === id && (state === -1 || state === 5)) {
       fallbackIds.add(id);
       emit('track:fallback', id);
-      startFallback(id);
+      startFallback(id, startSeconds);
     }
   }, 8000);
   // 2차 워치독: 버퍼링(state 3)에서 15초째 진행이 전혀 없으면(스트림 차단/오류)
@@ -133,10 +131,10 @@ export function playCurrent(startSeconds = 0) {
     if (fallbackActive || queue[queueIndex] !== id) return;
     let t = 0;
     try { t = player.getCurrentTime(); } catch {}
-    if (player.getPlayerState() === 3 && t < 0.5) {
+    if (player.getPlayerState() === 3 && t < startSeconds + 0.5) { // 이어 듣기는 시작 위치가 0이 아니다
       fallbackIds.add(id);
       emit('track:fallback', id);
-      startFallback(id);
+      startFallback(id, startSeconds);
     }
   }, 15000);
 }
@@ -164,7 +162,7 @@ export function togglePlayback() {
 function stepTrack(direction) {
   if (queue.length === 0) return;
   // 끼워 든 곡에서 다음·이전(곡이 끝난 경우 포함) = 듣던 곡의 멈춘 자리로 돌아가기
-  if (interlude && queue[queueIndex] === interlude.id) {
+  if (interlude) {
     endInterlude();
     return;
   }
@@ -191,20 +189,22 @@ export function prevTrack() {
 export function reshuffleQueue() {
   if (queue.length === 0) return;
   const current = queue[queueIndex];
-  const rest = queue.filter((_, i) => i !== queueIndex);
+  // 끼워 듣는 중이면 돌아갈 곡을 바로 앞에 붙여 둔다 — 섞인 자리로 돌아가면 그 앞의 곡들을 건너뛰게 된다
+  const back = interlude ? queue.lastIndexOf(interlude.returnId, queueIndex - 1) : -1;
+  const keep = back >= 0 && queueIndex > 0 ? [queue[back]] : [];
+  const rest = queue.filter((_, i) => i !== queueIndex && !(keep.length && i === back));
   shuffleArray(rest);
-  queue = [current, ...rest];
-  queueIndex = 0;
+  queue = [...keep, current, ...rest];
+  queueIndex = keep.length;
+  if (interlude) interlude.at = queueIndex;
   emit('queue');
   emit('queue:current');
 }
 
 export function removeFromQueue(i) {
-  if (interlude && i === interludeIndex()) {
-    if (i === queueIndex) { endInterlude(); return; } // 듣는 중인 끼워 든 곡을 빼면 원래 곡으로
-    interlude = null;
-  }
+  if (interlude && i === interlude.at) { endInterlude(); return; } // 듣는 중인 끼워 든 곡을 빼면 원래 곡으로
   queue.splice(i, 1);
+  if (interlude && i < interlude.at) interlude.at--;
   if (queue.length === 0) {
     queueIndex = -1;
     emit('queue');
@@ -248,7 +248,7 @@ export function playVideoNow(item) {
     queue = [item.id];
     queueIndex = 0;
     interlude = null;
-  } else if (interlude && queue[queueIndex] === interlude.id) {
+  } else if (interlude) {
     // 끼워 든 곡을 듣는 중에 또 고르면 그 자리만 바꾼다 — 돌아갈 곳은 처음 듣던 곡 그대로
     if (item.id === interlude.id) return;
     queue[queueIndex] = item.id;
@@ -256,7 +256,7 @@ export function playVideoNow(item) {
   } else {
     const current = queue[queueIndex];
     if (item.id === current) return;
-    interlude = { id: item.id, returnId: current, resumeSec: Math.max(0, lyricsProgressNow() / 1000 - 2) }; // 2초 앞에서 이어 듣기
+    interlude = { id: item.id, at: queueIndex + 1, returnId: current, resumeSec: Math.max(0, lyricsProgressNow() / 1000 - 2) }; // 2초 앞에서 이어 듣기
     queue.splice(queueIndex + 1, 0, item.id);
     queueIndex += 1;
     showToast('이 곡이 끝나면 듣던 곡으로 돌아갑니다');

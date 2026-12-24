@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld('winctl', {
 });
 
 contextBridge.exposeInMainWorld('lyrics', {
+  flashVolume: (value) => ipcRenderer.send('lyrics:volume-flash', value), // 단축키 볼륨 조절 → 플로팅 창에 값 표시
   update: (state) => ipcRenderer.send('lyrics:update', state),
   prefetch: (info) => ipcRenderer.send('lyrics:prefetch', info), // 다음 곡 가사 미리 찾기
   getData: () => ipcRenderer.invoke('lyrics:data:get'),

@@ -1,6 +1,6 @@
 // ── 홈 화면: 지금 재생 중인 곡, 최근 재생한 재생목록·폴더, 내 보관함 바로가기. 처음 쓰는 사람에겐 시작 안내 ──
 import { on } from '../core/events.js';
-import { playlists } from '../core/playlists.js';
+import { playlists, isLocalOnly, localPlaylist } from '../core/playlists.js';
 import { recent } from '../core/recent.js';
 import { lyricsPublishedState } from '../core/now-playing.js';
 import { activePlaylistName } from '../core/sources.js';
@@ -101,6 +101,7 @@ function render() {
   // 최근 재생 — 지금 보관함에 없는 폴더(이름이 바뀌었거나 지워진)는 건너뛴다
   const recentCards = [];
   for (const r of recent) {
+    if (isLocalOnly(r) && !localPlaylist(r.listId)) continue; // 지운 앱 전용 재생목록 — 열어도 받을 원본이 없다
     if (r.kind === 'folder') {
       const folder = folderByPath(r.path);
       if (folder) recentCards.push(buildCard(folder, { draggable: false }));

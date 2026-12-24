@@ -321,6 +321,11 @@ function registerIpc() {
       ctx.mainWindow.webContents.send('lyrics:control', action, Number(value));
     }
   });
+  // 단축키 볼륨 조절 표시. 0은 음소거로 — "볼륨 0"보다 상태가 분명하다
+  ipcMain.on('lyrics:volume-flash', (_event, value) => {
+    const v = Math.round(Number(value) || 0);
+    sendLyricsFlash(!(Number(value) > 0) ? '🔇 음소거' : `🔊 볼륨 ${v}${Number(value) >= 100 ? ' (최대)' : ''}`);
+  });
   ipcMain.on('lyrics:toggle', toggleLyricsWindow);
   ipcMain.on('lyrics:hide', () => {
     if (ctx.lyricsWindow && !ctx.lyricsWindow.isDestroyed()) ctx.lyricsWindow.hide();

@@ -106,7 +106,7 @@ export function openPlaylistPage(pl) {
 }
 
 // 유튜브 믹스(RD…)는 재생목록 페이지가 없어 다시 불러올 수 없다 — 저장 불가
-export const canSaveList = (listId) => !!listId && !/^RD/.test(listId);
+export const canSaveList = (listId) => !!listId && !/^(RD|local-)/.test(listId); // 자동 믹스·지운 앱 전용 재생목록은 저장할 원본이 없다
 
 // 검색·채널에서 찾은 재생목록을 보관함 맨 아래에 저장(링크만) — 이미 있으면 알리기만
 export function savePlaylistToLibrary(p) {

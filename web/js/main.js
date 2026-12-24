@@ -41,6 +41,7 @@ import { initLyricsSearch } from './views/lyrics-search.js';
 import { initRouter, navigate } from './views/router.js';
 import { initLibrary } from './views/library.js';
 import { initHome } from './views/home.js';
+import { initVolumeHud } from './views/volume-hud.js';
 import { initChannel } from './views/channel.js';
 import { initRecent, restoreRecent } from './core/recent.js';
 
@@ -57,6 +58,7 @@ initBrowse();
 initRecs();
 initTopbar();
 initSoundPanel();
+initVolumeHud();
 initSettingsPanel();
 initPlaylistDetail();
 initSearch();

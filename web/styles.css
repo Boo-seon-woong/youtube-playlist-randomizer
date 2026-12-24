@@ -2149,6 +2149,34 @@ body.immersive #fs-exit-btn.reveal {
 
 /* ── 토스트: 곡 추가/로그인 결과 등 짧은 확인 메시지 ── */
 
+/* 볼륨 표시: 단축키·슬라이더로 볼륨을 만지는 동안 화면 위쪽에(영상·전체화면 위에서도) */
+#volume-hud {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+#volume-hud.show { opacity: 1; }
+#volume-hud svg { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#volume-hud .hud-mute, #volume-hud.muted .hud-wave { display: none; }
+#volume-hud.muted .hud-mute { display: inline; }
+#volume-hud-track { width: 140px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.25); overflow: hidden; }
+#volume-hud-fill { height: 100%; background: var(--accent); }
+#volume-hud-value { min-width: 62px; text-align: right; font-variant-numeric: tabular-nums; }
+
 #toast {
   position: fixed;
   left: 50%;

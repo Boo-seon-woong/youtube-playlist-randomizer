@@ -3,7 +3,7 @@ import { emit } from './events.js';
 import { shuffleArray } from './util.js';
 import { titleCache, durationCache } from './tracks.js';
 import { player, playerReady, placeholder, setPendingPlay } from './player.js';
-import { queue, queueIndex, setQueue, setQueueIndex, playCurrent, fetchMissingTitles } from './queue.js';
+import { queue, queueIndex, insertIntoQueue, setQueue, setQueueIndex, playCurrent, fetchMissingTitles } from './queue.js';
 import { playlists, allPlaylistRefs, trackSource, dropRemoved, addedTail, withHead, fetchFirstPage, isLocalOnly } from './playlists.js';
 import { accountPlaylists } from './account.js';
 import { showToast } from '../ui/toast.js';
@@ -22,7 +22,7 @@ export function renameSource(oldId, newId) {
   for (const [vid, src] of trackSource) if (src === oldId) trackSource.set(vid, newId);
 }
 
-// preset: 곡 구성 화면에서 넘어온 경우 — items(이미 받아둔 전곡, 있으면 재수집 생략), startId(이 곡부터)
+// preset: 곡 구성 화면에서 넘어온 경우 — items(이미 받아둔 곡, 있으면 재수집 생략), cont(아직 덜 받았으면 이어받을 자리), startId(이 곡부터)
 export function playPlaylist(listId, shuffle, preset = {}) {
   const ref = allPlaylistRefs().find((p) => p.listId === listId)
     || accountPlaylists.find((p) => p.listId === listId);
@@ -41,6 +41,11 @@ export function playFolder(folder, shuffle) {
 
 // info: { activeId(단일 재생목록이면 그 id), name(추천 패널 표시용), folder(폴더 재생이면 그 폴더) }
 export async function playSources(listIds, shuffle, preset, info) {
+  // 빈 재생목록이면 듣던 대기열·재생 중 표시를 건드리지 않는다
+  if (listIds.length === 1 && isLocalOnly(listIds[0]) && !addedTail(listIds[0], new Set()).length) {
+    showToast('빈 재생목록입니다 — 검색에서 곡을 찾아 "재생목록에 추가"로 담으세요');
+    return;
+  }
   if (!playerReady) {
     setPendingPlay({ listIds, shuffle, preset, info });
     placeholder.textContent = '플레이어 준비 중… 준비되면 자동으로 재생됩니다';
@@ -62,7 +67,7 @@ export async function playSources(listIds, shuffle, preset, info) {
   // 나머지는 continuation을 백그라운드로 따라가며 대기열에 이어 붙인다 (전곡 완료를 기다리지 않음)
   let firsts;
   if (preset.items) {
-    firsts = [{ items: preset.items, cont: null }]; // 곡 구성 화면이 전곡을 이미 받아둔 경우
+    firsts = [{ items: preset.items, cont: preset.cont || null }]; // 곡 구성 화면이 이미 받아둔 곡부터
   } else {
     firsts = await Promise.all(listIds.map((id) => fetchFirstPage(id).catch(() => null)));
   }
@@ -152,7 +157,7 @@ export async function playSources(listIds, shuffle, preset, info) {
             queue.splice(pos, 0, it.id);
           } else {
             const at = sources.length > 1 ? queue.lastIndexOf(src.lastId) : -1;
-            if (at >= 0) queue.splice(at + 1, 0, it.id);
+            if (at >= 0) insertIntoQueue(at + 1, it.id); // 지금 곡보다 앞이면 재생 위치도 함께 민다
             else queue.push(it.id);
             src.lastId = it.id;
           }
@@ -193,9 +198,6 @@ export async function playSources(listIds, shuffle, preset, info) {
       window.store.save(playlists);
       emit('library');
     }
-  } else if (listIds.length === 1 && isLocalOnly(listIds[0])) {
-    emit('queue:status', '');
-    showToast('빈 재생목록입니다 — 검색에서 곡을 찾아 "재생목록에 추가"로 담으세요');
   } else if (listIds.length === 1) {
     // 수집 실패 시 예비 경로: iframe 재생목록에서 ID 수집 (최대 200곡)
     player.cuePlaylist({ list: listIds[0] });
