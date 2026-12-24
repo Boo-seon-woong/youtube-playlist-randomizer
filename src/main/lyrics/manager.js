@@ -14,7 +14,7 @@ const {
   applyLyricsClickThrough,
 } = require('./window');
 const { sendLyricsOffset } = require('./offsets');
-const { fetchVideoMusicInfo } = require('../youtube/video');
+const { fetchVideoMusicInfo, fetchOriginalTitle } = require('../youtube/video');
 
 // ── 가사: ALSong 우선, LRCLIB 보조 ──
 // YouTube IFrame API는 Spotify/YouTube Music처럼 가사 데이터를 제공하지 않으므로
@@ -31,6 +31,15 @@ function lyricStateKey(state) {
   return [state.title, state.artist].join('\u0000').toLowerCase();
 }
 
+// 원제(업로더가 적은 제목) — 표시 제목은 유튜브가 번역한 것일 수 있다("キリフィッシュガール" → "킬리피쉬 걸"). 번역 제목으로만
+// 찾으면 대부분 못 찾는데, 미리 찾기에는 원제가 없어 '못 찾음'이 7일 동안 저장됐다. 영상 id로 oEmbed에서 받고,
+// 못 받으면(2초) 임베드가 알려 준 제목을 쓴다.
+async function originalTitles(state) {
+  const original = await Promise.race([fetchOriginalTitle(state.id), new Promise((r) => setTimeout(() => r(null), 2000))]);
+  const { title, author } = original || { title: state.altTitle, author: state.altArtist };
+  return title && title !== state.title ? [{ title, artist: author || state.artist }] : [];
+}
+
 // 같은 곡을 두 번 찾지 않도록 진행 중인 검색을 공유한다 (미리 찾기 ↔ 재생 시작이 겹칠 때)
 const lyricsInflight = new Map(); // key → Promise<{ data, transient }>
 
@@ -39,8 +48,8 @@ function searchLyricsShared(state, key) {
   const failuresBefore = lyricFailureCount();
   const promise = (async () => {
     // 유튜브 음악 카드(곡명·아티스트)는 검색과 동시에 받아 넘긴다 — 있으면 검색어 맨 앞에 쓰인다
-    const alt = state.altTitle && state.altTitle !== state.title ? [{ title: state.altTitle, artist: state.altArtist || state.artist }] : [];
     const info = fetchVideoMusicInfo(state.id);
+    const alt = await originalTitles(state);
     const found = await findLyricsCandidates(state.title, state.artist, state.duration, {
       musicInfo: info.then((i) => (i && i.title ? i : null)),
       description: info.then((i) => (i && i.description) || ''),
@@ -314,7 +323,7 @@ function registerIpc() {
     const state = { ...L.state };
     const key = L.key;
     const info = fetchVideoMusicInfo(state.id);
-    const alt = state.altTitle && state.altTitle !== state.title ? [{ title: state.altTitle, artist: state.altArtist || state.artist }] : [];
+    const alt = await originalTitles(state);
     let found = null;
     try {
       found = await findLyricsCandidates(state.title, state.artist, state.duration, {

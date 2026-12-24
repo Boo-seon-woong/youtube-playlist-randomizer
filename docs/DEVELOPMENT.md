@@ -19,7 +19,7 @@ npm start        # 내부적으로 electron . --no-sandbox
 ## 단위 시험
 
 ```bash
-node --test test/fallback-session.test.js test/ad-netprune.test.js test/lyrics-store.test.js test/delta-parse.test.js test/youtube-catalog.test.js
+node --test test/fallback-session.test.js test/ad-netprune.test.js test/lyrics-store.test.js test/delta-parse.test.js test/youtube-catalog.test.js test/lyrics-queries.test.js
 ```
 
 - `node --test test/`로 돌리지 마세요 — `test/lyrics-eval/`의 측정 스크립트(실제 가사 출처에 요청)까지 실행됩니다.

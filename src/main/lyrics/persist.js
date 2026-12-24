@@ -1,6 +1,6 @@
 // 가사 저장소(lyrics-store) 연결: 저장(연결 정보·싱크) · 저장본으로 바로 띄우기 · 재생목록별 용량/지우기
 const { ipcMain } = require('electron');
-const { fetchLyricsByRef } = require('../../lib/lyrics-search');
+const { fetchLyricsByRef, LYRIC_SEARCH_VERSION } = require('../../lib/lyrics-search');
 const { lineSig } = require('../../lib/lyrics-store');
 const { extractDescriptionTimeline } = require('../../lib/lyrics-sources');
 const L = require('./state');
@@ -38,7 +38,7 @@ function saveLyricsToStore(vid, data, complete, force = false) {
 const NOT_FOUND_TTL_MS = 7 * 24 * 3600 * 1000;
 
 function saveNotFound(vid) {
-  if (L.store && vid) L.store.put(vid, { data: { unavailable: true, notFound: true, lines: [] }, doneWindows: [], complete: false });
+  if (L.store && vid) L.store.put(vid, { data: { unavailable: true, notFound: true, search: LYRIC_SEARCH_VERSION, lines: [] }, doneWindows: [], complete: false });
 }
 
 // ── 저장본 → 표시 (검색·인식 없이) ──
@@ -52,7 +52,8 @@ function peekStoredLyrics(state, key) {
   const stored = L.store.get(state.id);
   if (!stored) return null;
   const d = stored.data;
-  if (d && d.notFound && !(Date.now() - Date.parse(stored.savedAt || '') < NOT_FOUND_TTL_MS)) return null;
+  // 오래됐거나 예전 검색 방식으로 못 찾은 것은 다시 찾는다
+  if (d && d.notFound && (d.search !== LYRIC_SEARCH_VERSION || !(Date.now() - Date.parse(stored.savedAt || '') < NOT_FOUND_TTL_MS))) return null;
   if (stored.ref) {
     if (Array.isArray(stored.inline)) return { data: storedLines(stored, stored.inline), stored };
     return { stored }; // 출처에서 받아야 한다

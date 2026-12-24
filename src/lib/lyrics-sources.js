@@ -11,8 +11,17 @@
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 
+let failures = 0;
+const sourceFailureCount = () => failures;
+
 async function fetchText(url, headers = {}, timeout = 6000) {
-  const res = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'ko,ja;q=0.9,en;q=0.8', ...headers }, signal: AbortSignal.timeout(timeout) });
+  let res;
+  try {
+    res = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'ko,ja;q=0.9,en;q=0.8', ...headers }, signal: AbortSignal.timeout(timeout) });
+  } finally {
+    // 막힘·서버 오류·시간 초과는 '없음'이 아니라 '모름' — main이 '못 찾음'으로 저장하지 않게 센다(곡 찾기의 주 출처인 Bugs만)
+    if (url.includes('music.bugs.co.kr/search') && (!res || res.status === 429 || res.status >= 500)) failures += 1;
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.text();
 }
@@ -41,10 +50,10 @@ const toLines = (texts) => texts.filter(Boolean).map((text) => ({ time: 0, text 
 // 설명란은 가사 외에 링크·크레딧·홍보·해시태그가 섞인다. 줄을 "가사 같은 줄"로 분류하고(링크·@·#·"작사:" 같은
 // 크레딧·지나치게 긴 문장 제외), 빈 줄을 사이에 둔 가사 같은 줄의 가장 긴 덩어리를 고른다. "歌詞/가사/Lyrics" 표시가
 // 있으면 그 뒤 덩어리를 우선한다. 노래의 문자 체계(일본어면 가나)와 다른 덩어리(영어 번역 등)는 버린다.
-const CREDIT_RE = /^(?:作詞|作曲|編曲|歌唱?|唄|vocals?|music|lyrics?|words|composer?|arrange(?:ment|r)?|mix(?:ing)?|master(?:ing)?|illust(?:ration)?|movie|video|animation|guitar|bass|drums?|piano|chorus|director|producer|edit|design|thumbnail|mv|作|曲|詞|絵|動画|映像|イラスト|ミックス|マスタリング|歌词|作词|编曲|演唱|작사|작곡|편곡|노래|보컬|영상|일러스트|믹싱|마스터링)\b.*[:：／/]/i;
+const CREDIT_RE = /^(?:作詞|作曲|編曲|歌唱?|唄|vocals?|music|lyrics?|words|composer?|arrange(?:ment|r)?|mix(?:ing)?|master(?:ing)?|illust(?:ration)?|movie|video|animation|guitar|bass|drums?|piano|chorus|director|producer|edit|design|thumbnail|mv|作|曲|詞|絵|動画|映像|イラスト|ミックス|マスタリング|歌词|作词|编曲|演唱|작사|작곡|편곡|노래|보컬|영상|일러스트|믹싱|마스터링|原作|監督|脚本|出演|キャスト|スタッフ|音楽|制作|主題歌|語り)\b.*[:：／/]/i;
 const NOISE_RE = /https?:\/\/|www\.|@\w|^#|[#＃]\S+\s*[#＃]|\.com\b|instagram|twitter|tiktok|youtube|spotify|apple\s*music|subscribe|チャンネル登録|配信|ダウンロード|ストリーミング|구독|좋아요|스트리밍|다운로드|■|▶|►|♦|◆|【.*(?:配信|公開|発売|情報).*】|copyright|©|℗|all rights reserved/i;
 // 가사 표시 줄: "歌詞", "Lyrics:", "【歌詞】", "(日本語歌詞)", "[Korean Lyrics]", "- 가사 -" 등 (괄호·언어 이름 허용)
-const MARK_RE = /^[\s\-=―ー─━~〜*＊・(（【［\[]*(?:日本語|英語|韓国語|中国語|japanese|english|korean|chinese|romaji|original|원어|일본어|한국어|영어)?\s*(?:歌詞|lyrics?|가사)[\s\-=―ー─━~〜*＊・:：)）】］\]]*$/i;
+const MARK_RE = /^[\s\-=―ー─━~〜*＊・▼▽▶►■□◆◇●○◉♪♬☆★(（【［\[]*(?:日本語|英語|韓国語|中国語|japanese|english|korean|chinese|romaji|original|원어|일본어|한국어|영어)?\s*(?:歌詞|lyrics?|가사)[\s\-=―ー─━~〜*＊・:：)）】］\]]*$/i;
 
 function lyricLike(line) {
   if (!line) return false;
@@ -53,6 +62,18 @@ function lyricLike(line) {
   if (NOISE_RE.test(line) || CREDIT_RE.test(line)) return false;
   if (/^[\s\-=―ー─━~〜*＊・_.。]+$/.test(line)) return false; // 구분선
   return true;
+}
+
+// 표시("歌詞") 없는 덩어리가 가사가 아닌 것: 트랙 리스트("01. 곡명"), 음반 가격·발매 안내, "이름: 역할" 목록, 인사말로 시작하는 제작 후기
+// (실측: 공연 일정·수록곡·줄거리·신년 인사가 가사로 채택됐다)
+const PROMO_RE = /[￥¥]\s*\d|\d円|税込|発売|限定盤|通常盤|\bRELEASE|\(CD|\d{1,2}[\/月]\d{1,2}(?:日|[(（])|収録|수록|발매/i;
+function notLyricsBlock(lines) {
+  const ratio = (re) => lines.filter((l) => re.test(l)).length / lines.length;
+  return ratio(/^(?:M|Tr\.?|Track\s*)?\d{1,2}\s*[.．)）:：]\s*\S|^\d{1,2}\s+\S/i) >= 0.3
+    || ratio(PROMO_RE) >= 0.15
+    || ratio(/\S\s*[:：]\s*\S/) >= 0.3
+    || ratio(/\b(?:composed|vocals?|mixed|mastered|directed|written|performed|produced|guitar|piano)\b.*\bby\b|^\/\s*\w|様$/i) >= 0.2 // 제작진·계정 목록
+    || lines.slice(0, 3).some((l) => /^(?:안녕하세요|皆さん|みなさん|こんにちは|はじめまして|hello everyone)|이번 (?:곡|노래)은|今回の(?:曲|楽曲)は/i.test(l));
 }
 
 function scriptOf(text) {
@@ -91,7 +112,12 @@ function extractDescriptionLyrics(desc, hint = {}) {
   close();
   // 덩어리 점수: 줄 수(8줄 이상이어야 가사로 본다) + 표시 뒤 덩어리 가산 + 연(빈 줄로 나뉜 묶음)이 있으면 가산
   const scored = blocks
-    .filter((b) => b.lines.length >= 8)
+    .map((b) => {
+      // 가사 바로 뒤에 발매·공연 안내가 이어 붙은 덩어리는 안내 앞까지만
+      const at = b.marked ? -1 : b.lines.findIndex((l) => PROMO_RE.test(l));
+      return at >= 12 ? { ...b, lines: b.lines.slice(0, at) } : b;
+    })
+    .filter((b) => b.lines.length >= (b.marked ? 8 : 10) && (b.marked || !notLyricsBlock(b.lines)))
     .map((b) => {
       const lang = scriptOf(b.lines.join(' '));
       const avg = b.lines.reduce((n, l) => n + l.length, 0) / b.lines.length;
@@ -482,6 +508,7 @@ async function utatenLyricsByRef(id) {
 }
 
 module.exports = {
+  sourceFailureCount,
   bugsLyrics,
   utatenLyricsByRef,
   geniusLyricsById,

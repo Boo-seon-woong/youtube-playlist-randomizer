@@ -80,4 +80,16 @@ function registerIpc() {
   ipcMain.handle('titles:fetch', (_event, ids) => fetchTitles(ids));
 }
 
-module.exports = { fetchTitles, fetchVideoMusicInfo, registerIpc };
+// 업로더가 적은 원제·채널명(oEmbed는 언어를 가리지 않는다) — 가사 검색용. 표시 제목 캐시(titles.json)와 섞지 않는다
+const originalTitleCache = new Map(); // videoId → Promise<{title, author}|null>
+function fetchOriginalTitle(videoId) {
+  if (!videoId) return Promise.resolve(null);
+  if (!originalTitleCache.has(videoId)) {
+    const promise = fetchTitle(videoId);
+    originalTitleCache.set(videoId, promise);
+    promise.then((info) => { if (!info) originalTitleCache.delete(videoId); });
+  }
+  return originalTitleCache.get(videoId);
+}
+
+module.exports = { fetchTitles, fetchVideoMusicInfo, fetchOriginalTitle, registerIpc };

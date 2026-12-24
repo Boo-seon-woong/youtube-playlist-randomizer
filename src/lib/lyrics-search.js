@@ -5,7 +5,7 @@ const http = require('http');
 const ALSong_ENC_DATA = '8456ec35caba5c981e705b0c5d76e4593e020ae5e3d469c75d1c6714b6b1244c0732f1f19cc32ee5123ef7de574fc8bc6d3b6bd38dd3c097f5a4a1aa1b438fea0e413baf8136d2d7d02bfcdcb2da4990df2f28675a3bd621f8234afa84fb4ee9caa8f853a5b06f884ea086fd3ed3b4c6e14f1efac5a4edbf6f6cb475445390b0';
 // main.js의 UA와 같은 값 (모듈이 main을 거꾸로 require할 수 없어 따로 둔다)
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
-const { extractDescriptionLyrics, extractDescriptionTimeline, scriptOf, fetchBugsCandidates, fetchUtatenCandidates, fetchGeniusCandidates, identifySong, fetchWebLyricsCandidates, bugsLyrics, utatenLyricsByRef, geniusLyricsById, uta5Lyrics } = require('./lyrics-sources');
+const { extractDescriptionLyrics, extractDescriptionTimeline, scriptOf, fetchBugsCandidates, fetchUtatenCandidates, fetchGeniusCandidates, identifySong, fetchWebLyricsCandidates, sourceFailureCount, bugsLyrics, utatenLyricsByRef, geniusLyricsById, uta5Lyrics } = require('./lyrics-sources');
 
 function xmlEscape(value) {
   return String(value)
@@ -75,13 +75,16 @@ function hangulCount(lines) {
   return (lines || []).reduce((count, line) => count + (String(line.text || '').match(/[가-힣]/g) || []).length, 0);
 }
 
+// NFKC: 탁점이 따로 떨어진 글자(NetEase의 "フランケン・テ+゛ィサ+゛イン")·전각 영숫자를 보통 글자로 — 안 하면 같은 제목이 0점이다
 function normalizeMatch(text) {
-  return String(text || '').toLowerCase().replace(/[\(\[\{].*?[\)\]\}]/g, '').replace(/[^\p{L}\p{N}]/gu, '');
+  return String(text || '').normalize('NFKC').toLowerCase().replace(/[\(\[\{].*?[\)\]\}]/g, '').replace(/[^\p{L}\p{N}]/gu, '');
 }
 
 function textMatchScore(value, query) {
   const actual = normalizeMatch(value);
   const wanted = normalizeMatch(query);
+  // 이름이 기호뿐인 가수("¿?")는 글자 그대로 비교한다
+  if (!wanted && String(query || '').trim()) return String(value || '').includes(String(query).trim()) ? 0.75 : 0;
   if (!actual || !wanted) return 0;
   if (actual === wanted) return 1;
   // 포함 관계는 짧은 쪽이 두 글자 이상이고 긴 쪽의 1/4 이상일 때만 — 가수 칸이 "k"·"d"·"ss" 같은 쓰레기 등록본이
@@ -144,10 +147,11 @@ function durationMatchScore(value, target) {
 // 채널명("1theK (원더케이)", "IU - Topic")이다. ALSong 검색은 제목·아티스트 모두 부분 문자열 매칭이라
 // 이 원문을 그대로 넣으면 0건이 된다(실측). 태그를 걷어낸 뒤 제목/아티스트 후보를 여러 개 뽑아
 // 구체적인 조합부터 순서대로 검색한다.
-const NOISE_BRACKET_RE = /\b(?:official|mv|m\/v|pv|video|audio|lyrics?|live|ver|version|visualizer|performance|teaser|remaster(?:ed)?|hd|hq|4k|color coded|ost|clip|stage|practice|sub|cover|from|youtube|feat\.?|ft\.?|prod\.?|full\s*(?:album|track)|eng|kor|jpn)\b|가사|뮤비|뮤직비디오|공식|자막|라이브|안무|버전|음원|풀버전|해석|발음|번역|불러\s*보았다|전체\s*듣기|전곡|정규\s*\d+\s*집|미니\s*\d*\s*집|オリジナル|歌ってみた|カバー|公式|ミュージックビデオ|フル|ボカロ|自作曲/i;
+const NOISE_BRACKET_RE = /\b(?:official|mv|m\/v|pv|video|audio|lyrics?|live|ver|version|visualizer|performance|teaser|remaster(?:ed)?|hd|hq|4k|color coded|ost|clip|stage|practice|sub|cover|from|youtube|feat\.?|ft\.?|prod\.?|full\s*(?:album|track)|eng|kor|jpn)\b|가사|뮤비|뮤직비디오|공식|자막|라이브|안무|버전|음원|풀버전|해석|발음|번역|불러\s*보았다|전체\s*듣기|전곡|정규\s*\d+\s*집|미니\s*\d*\s*집|アニメ|映画|ドラマ|主題歌|挿入歌|オープニング|エンディング|オリジナル|歌ってみた|カバー|公式|ミュージックビデオ|フル|ボカロ|自作曲/i;
 const BRACKET_RE = /[\(\[\{（［【]([^()\[\]{}（）［］【】]*)[\)\]\}）］】]/g;
 // 구분자: " - ", " _ ", " | " 는 "아티스트 - 제목", " / " 는 일본 관례대로 "제목 / 아티스트", ": " 는 앞이 설명문인 경우가 많다
-const SEPARATOR_RE = /\s+[-–—_|]\s+|\s*[:：]\s+|\s+[\/／]\s+/g;
+// 문장 부호 바로 뒤의 하이픈("P丸様。- 天天天国地獄国")은 앞 공백이 없어도 구분자
+const SEPARATOR_RE = /(?<=[。、！？!?)）」』】\]])[-–—]\s+|\s+[-–—_|]\s+|\s*[:：]\s+|\s+[\/／]\s+/g;
 // 이모지(+ 변형 선택자 U+FE0F)와 괄호 마스킹용 제어문자
 const EMOJI_RE = new RegExp('[\\p{Extended_Pictographic}' + String.fromCharCode(0xfe0f) + ']', 'gu');
 const MASK_CHAR = String.fromCharCode(1);
@@ -163,15 +167,17 @@ function stripTitleNoise(text) {
     // 'ㅣ'(한글 자모)를 세로선 대신 쓰는 채널이 있다: "제목ㅣLyrics/가사" — 구분자로 취급
     .replace(/(?<![ㄱ-ㅎㅏ-ㅣ])\s*ㅣ\s*(?![ㄱ-ㅎㅏ-ㅣ])/g, ' | ') // "ㅈㅣㅂ"처럼 자모로 쓴 제목은 건드리지 않는다
     .replace(/\s*\|\s*lyrics?\s*\/?\s*(?:가사)?\s*$/i, ' ')
+    .replace(/\s*[|｜]\s*(?=(?:feat|ft)\.)/i, ' ') // "Hyper Psycho | feat.初音ミク"
     // 말미의 발매일 "- 2015.03.20" 은 제목이 아니다
     .replace(/\s*[-–—]?\s*\d{4}\.\d{1,2}\.\d{1,2}\.?\s*$/, ' ')
     // 앨범 전체 재생 영상의 꼬리표
     .replace(/(?:앨범\s*)?전체\s*듣기|전곡\s*듣기|전곡|\bfull\s*(?:album|track)\b/gi, ' ')
     .replace(BRACKET_RE, (match, inner) => (NOISE_BRACKET_RE.test(inner) ? ' ' : match))
-    .replace(/\b(?:official\s+)?(?:music\s+video|lyric\s+video|m\/v|mv|pv|visualizer)\b/gi, ' ')
+    .replace(/\b(?:official\s+)?(?:music\s*video|lyric\s*video|m\/v|mv|pv|visualizer)\b/gi, ' ')
     .replace(/\bofficial\s+(?:video|audio)\b/gi, ' ')
     .replace(/\blyrics?\b/gi, ' ')
     .replace(/\s+ver\.?\s*$/i, ' ')
+    .replace(/\s*[\/／]\s*(?:acoustic|piano|band)(?:\s+(?:ver(?:sion)?|arrange)\.?)?\s*$/i, ' ') // "造形街/acoustic"
     .replace(/가사|뮤비|뮤직비디오|공식\s*영상|불러\s*보았다\.?|歌ってみた|歌いました/g, ' ')
     .replace(/\s*\bcover(?:ed)?\s+by\b.*$/i, ' ') // "ヒバナ Covered by あらき" — 부른 사람은 채널명으로 충분하다
     .replace(/\s+/g, ' ')
@@ -241,6 +247,30 @@ function asideVariants(text) {
     .map((v) => v.trim()).filter((v) => v && normalizeMatch(v) && normalizeMatch(v) !== main);
 }
 
+// 보컬로이드·음성 합성 가수 이름 — "곡명 - 歌愛ユキ", "ぬゆり - 곡명/重音テトSV：영문"처럼 곡명이 아니라 가수 자리다.
+// 구분자 관례("가수 - 제목")와 반대로 적히는 일이 많아 이름으로 가려낸다.
+const VOCALIST = '(?:v\\s*flower|flower|플라워|gumi|구미|megpoid|메구포이드|ia|kaito|카이토|meiko|메이코|v4x|(?:初音|하[츠쯔]네\\s*)(?:ミク|미쿠)|hatsune\\s*miku|(?:鏡音|카가미네\\s*)?(?:リン|レン|린|렌)|kagamine\\s*(?:rin|len)|(?:巡音|메구리네\\s*)(?:ルカ|루카)|megurine\\s*luka|(?:重音|카사네\\s*)(?:テト|테토)|kasane\\s*teto|(?:結月|유[즈츠]키\\s*)(?:ゆかり|유카리)|(?:歌愛|카아이\\s*)(?:ユキ|유키)|(?:足立|아다치\\s*)(?:レイ|레이)|(?:花隈|하나쿠마\\s*)(?:千冬|치후유)|(?:小春|코하루\\s*)(?:六花|릿카)|(?:夏色|나츠이로\\s*)(?:花梨|카린)|(?:亞北|아키타\\s*)(?:ネル|네루)|(?:音街|오토마치\\s*)(?:ウナ|우나)|(?:琴葉|코토노하\\s*)(?:茜|葵|아카네|아오이)|(?:弦巻|츠루마키\\s*)(?:マキ|마키)|(?:可不|카후|kafu)|星界|裏命|狐子|羽累|seeu|시유|ずんだもん|즌다몬)(?:\\s*(?:sv|ai|v\\d\\w*|nt|append))?(?:\\s*[(（][^)）]*[)）])?';
+const VOCALIST_ONLY_RE = new RegExp(`^(?:vo\\.?\\s*)?${VOCALIST}(?:\\s*[・·&＆,、x×+\\s]\\s*${VOCALIST})*$`, 'i');
+const isVocalist = (text) => VOCALIST_ONLY_RE.test(String(text || '').trim());
+const VOCALIST_SLASH_RE = new RegExp(`^(.+?)[/／]\\s*(${VOCALIST}).*$`, 'i');
+const VOCALIST_TAIL_RE = new RegExp(`^(.{2,}?)[\\s\u3000]+(${VOCALIST})$`, 'i');
+// 곡명 조각에 붙은 가수 떼기: "悪意が垂る/重音テトSV：Wicked Light" → "悪意が垂る", "ただ浮かぶ脳裏のモーション　重音テト" → 앞부분
+function dropVocalist(title) {
+  const m = String(title || '').match(VOCALIST_SLASH_RE) || String(title || '').match(VOCALIST_TAIL_RE);
+  return m && m[1].trim() && !isVocalist(m[1]) ? m[1].trim() : title;
+}
+
+// 「」『』로 감싼 말이 곡명이 아니라 작품명인지: TVアニメ『작품』 / 『작품』主題歌·オープニング…
+const WORK_BEFORE_RE = /(?:アニメ|映画|劇場版|ドラマ|ゲーム|小説|番組|애니(?:메이션)?|영화|드라마|극장판)\s*$/;
+const WORK_AFTER_RE = /^\s*(?:より|OST|(?:[^「『」』|｜／\/]{0,14}?(?<![A-Za-z]))?(?:(?:OP|ED)(?![A-Za-z])|オープニング|エンディング|主題歌|挿入歌|テーマ|イメージソング|오프닝|엔딩|주제가))/i;
+function quotedParts(text) {
+  return [...text.matchAll(/[「『]([^」』]+)[」』]/g)].map((m) => {
+    const before = text.slice(0, m.index);
+    const after = text.slice(m.index + m[0].length);
+    return { inner: m[1].trim(), before, after, work: WORK_BEFORE_RE.test(before) || WORK_AFTER_RE.test(after) };
+  });
+}
+
 // 괄호 안의 구분자는 무시하고 나눈다: "ぐぬぬ / 重音テト (GUNUNU / Kasane Teto)" → ["ぐぬぬ", "重音テト (GUNUNU / Kasane Teto)"]
 function splitOutsideBrackets(text) {
   const masked = text.replace(BRACKET_RE, (m) => MASK_CHAR.repeat(m.length));
@@ -276,10 +306,25 @@ function splitArtistTitle(input, channel = '') {
   const withLabel = (split) => ({ ...split, artist: split.artist || labels[0] || '', labels });
   // "가사 한 줄" 제목 [아티스트 앨범] 처럼 맨 앞의 따옴표 구절은 인용문이므로 버린다
   text = text.replace(/^['‘“"][^'’”"]{6,}['’”"]\s+(?=\S)/, '').trim();
-  // 애니 OP/ED 영상: "テレビアニメ『작품』OPムービー｜「곡명」가수" — 마지막 「」이 곡명, 그 뒤가 가수
-  const tie = /(?:OP|ED|オープニング|エンディング|主題歌|テーマ|挿入歌)/i.test(text) && text.match(/[「『]([^」』]+)[」』]\s*([^「『|｜]{1,40})?\s*$/);
-  if (tie && tie[1].trim() && (text.match(/[「『]/g) || []).length >= 2) {
-    return [withLabel({ title: tie[1].trim(), artist: (tie[2] || '').trim(), titleOnly: true })];
+  // "米津玄師 - メトロノーム , Kenshi Yonezu - Metronome" — 쉼표 뒤는 앞의 영문 표기
+  const comma = text.match(/^(.*[\u3040-\u30ff\u4e00-\u9fff].*?)\s+,\s+([^\u3040-\u30ff\u4e00-\u9fff가-힣]+)$/);
+  if (comma) text = comma[1].trim();
+  // 작품명이 함께 적힌 타이업 영상: 작품명이 아닌 「」이 곡명이다. "YOASOBI「勇者」／TVアニメ『葬送のフリーレン』オープニングテーマ",
+  // "テレビアニメ『작품』OPムービー｜「곡명」가수" (마지막 「」를 곡명으로 보던 예전 규칙은 앞의 꼴에서 작품명으로 다른 곡을 찾았다)
+  const quotes = quotedParts(text);
+  const works = quotes.filter((q) => q.work);
+  let songs = quotes.filter((q) => !q.work && q.inner);
+  if (!songs.length && works.length >= 2) songs = [works.pop()]; // 둘 다 작품명 꼴이면 뒤쪽이 곡명
+  if (works.length && songs.length) {
+    const song = songs[0];
+    const before = song.before.split(/[|｜／」』:：]|\s[\/\-–—]\s/).pop().trim();
+    const after = (song.after.match(/^\s*([^「『|｜／\/]{1,40})/) || [])[1] || '';
+    return [withLabel({ title: song.inner, artist: before || after.trim(), titleOnly: true })];
+  }
+  // 따옴표가 작품명 하나뿐이면 그 앞까지만 본다: "米津玄師 - さよーならまたいつか！「虎に翼」OPタイトルバック…"
+  if (works.length && works[0].before.trim()) {
+    const head = works[0].before.replace(WORK_BEFORE_RE, '').replace(/(?:TV|テレビ)\s*$/i, '').replace(/[\s\/／|｜\-–—(（]+$/, '').trim();
+    if (head) text = head;
   }
   let quoted = text.match(/^(.*?)(?:^|\s)['‘“"]([^'’”"]+)['’”"](?=\s|$)/);
   // 따옴표 앞에 구분자가 있고 그 뒤로 다른 말이 이어지면 따옴표는 곡명이 아니라 문장 속 인용이다
@@ -307,6 +352,13 @@ function splitArtistTitle(input, channel = '') {
       return withLabel({ title: t.trim(), artist: a.trim(), titleOnly: true });
     });
   }
+  // "백은-Eve"처럼 공백 없는 하이픈 뒤(앞)가 채널명이면 그쪽이 가수
+  const tight = text.match(/^([^-–—]+)[-–—]([^-–—]+)$/);
+  const channelName = normalizeMatch(channel);
+  if (tight && channelName.length >= 2 && !/\s[-–—]|[-–—]\s/.test(text)) {
+    if (normalizeMatch(tight[2]) === channelName) return [withLabel({ title: tight[1].trim(), artist: tight[2].trim(), titleOnly: true })];
+    if (normalizeMatch(tight[1]) === channelName) return [withLabel({ title: tight[2].trim(), artist: tight[1].trim(), titleOnly: true })];
+  }
   let { parts, seps } = splitOutsideBrackets(text);
   // "설명문: 아티스트 - 제목" (번역 채널 관례) — 콜론 앞은 설명이므로 버린다
   if (parts.length >= 3 && /^[:：]$/.test(seps[0])) {
@@ -327,16 +379,29 @@ function splitArtistTitle(input, channel = '') {
     const key = normalizeMatch(part);
     // 한 글자짜리 한자 예명("遊")도 채널명(宮下遊)에 들어 있으면 인정한다
     const meaningful = key.length >= 2 || /[\u3040-\u9fff]/.test(part);
-    return !!channelKey && !!key && meaningful && (key === channelKey || channelKey.includes(key) || key.includes(channelKey));
+    // 채널명 쪽이 한 글자로 줄어든 경우("U/M/A/A Inc." → "U")에는 포함 관계를 보지 않는다
+    return !!channelKey && !!key && meaningful && (key === channelKey || channelKey.includes(key)
+      || ((channelKey.length >= 2 || /[\u3040-\u9fff]/.test(channelKey)) && key.includes(channelKey)));
   };
   const pair = (index) => {
     const [a, b] = [parts[index], parts[index + 1]];
+    if (isVocalist(b) !== isVocalist(a)) return isVocalist(b) ? { title: a, artist: b } : { title: b, artist: a };
+    // "픽서/flower - 누유리": 보컬 이름이 붙은 쪽이 곡명
+    const tagged = (part) => VOCALIST_SLASH_RE.test(part.replace(BRACKET_RE, ' '));
+    if (tagged(a) !== tagged(b)) return tagged(a) ? { title: a, artist: b } : { title: b, artist: a };
     if (looksLikeChannel(b) && !looksLikeChannel(a)) return { title: a, artist: b };
     if (looksLikeChannel(a) && !looksLikeChannel(b)) return { title: b, artist: a };
     const titleFirst = /^[\/／]$/.test(seps[index]);
     return titleFirst ? { title: a, artist: b } : { title: b, artist: a };
   };
-  if (parts.length < 2 || !parts[0] || !parts[1]) return [withLabel({ title: text, artist: '', titleOnly: true })];
+  if (parts.length < 2 || !parts[0] || !parts[1]) {
+    const whole = withLabel({ title: text, artist: '', titleOnly: true });
+    // "DECO*27 고스트 룰" — 구분자 없이 채널명으로 시작하면 뒤가 곡명
+    if (channel.length >= 3 && text.toLowerCase().startsWith(`${channel.toLowerCase()} `)) {
+      return [withLabel({ title: text.slice(channel.length).trim(), artist: channel, titleOnly: true }), whole];
+    }
+    return [whole];
+  }
   const first = pair(0);
   const splits = [withLabel({ ...first, titleOnly: true })];
   if (parts.length >= 3 && parts[parts.length - 1]) {
@@ -352,12 +417,17 @@ function buildLyricQueries(rawTitle, rawAuthor) {
   const cleanedChannel = cleanChannelName(rawAuthor);
   // 끝의 커버 표기("　Cover. LOLUET", "（cover）", "covered by X")는 곡명이 아니다 — 떼고 해석한다
   const coverless = String(rawTitle || '').replace(/[\s\u3000]*[(（\[【]?\s*(?<![A-Za-z])(?:covered\s+by|cover(?:ed)?(?:\s+by)?|歌ってみた|唄ってみた|うたってみた|うたった|歌った|唄った|カバー|커버)(?![A-Za-z])\s*[.:：]?[^)）\]】]{0,40}[)）\]】]?\s*$/i, '').trim() || String(rawTitle || '');
-  const splits = splitArtistTitle(stripTitleNoise(coverless), primaryArtist(cleanedChannel));
+  const splits = splitArtistTitle(stripTitleNoise(coverless), primaryArtist(cleanedChannel))
+    .map((split) => ({ ...split, title: dropVocalist(stripFeat(split.title) || split.title) }));
   // "Crazy (feat. Yina) by chomin" — 피처링 표기 뒤의 "by 가수"는 가수 표기(잡음 제거 전 원래 제목으로 판단 —
   // "Stand by Me"처럼 제목 속 by는 그대로 둔다)
   const byForm = String(rawTitle || '').match(/^(.+?)\s*[(（\[]?\s*(?:feat\.?|ft\.?)[^)）\]]*[)）\]]?\s+by\s+([^()（）\[\]【】「」]{2,40})$/i);
-  if (byForm && byForm[1].trim()) splits.unshift({ title: byForm[1].trim(), artist: byForm[2].trim(), labels: [] });
-  const channel = nameVariants(primaryArtist(cleanedChannel));
+  if (byForm && byForm[1].trim()) splits.unshift({ title: byForm[1].trim(), artist: byForm[2].trim(), labels: [], titleOnly: true });
+  // "glory MAX - 나의 최대치로 너와 함께할게 - by TAK"
+  const byTail = !byForm && stripTitleNoise(coverless).match(/^(.+?)\s+[-–—]\s+by\s+(\S.{0,39})$/i);
+  if (byTail) splits.unshift({ title: byTail[1].trim(), artist: byTail[2].trim(), labels: [], titleOnly: true });
+  // "Lanndo / ぬゆり Official"·"john / TOOBOE"처럼 이름을 나란히 적은 채널은 이름마다
+  const channel = [...new Set(cleanedChannel.split(/\s+[\/／]\s+/).flatMap((name) => nameVariants(primaryArtist(name))))];
   const pairs = [];
   const seen = new Set();
   const add = (title, artist) => {
@@ -433,6 +503,9 @@ function titleSimilarity(value, query) {
   if (!actual || !wanted) return 0;
   if (actual === wanted) return 1;
   if (actual.includes(wanted) || wanted.includes(actual)) {
+    // 남는 글자가 숫자뿐이면 다른 편이다("Invasion" ↔ "Invasion #11")
+    const [long, short] = actual.length > wanted.length ? [actual, wanted] : [wanted, actual];
+    if (/^\d+$/.test(long.replace(short, ''))) return 0.5;
     return Math.min(actual.length, wanted.length) / Math.max(actual.length, wanted.length);
   }
   return 0;
@@ -535,9 +608,24 @@ function lyricMatchScore(candidate, queries, targetDuration = 0) {
   if (!accepted && primary === 1 && !unknownArtist && !junkArtist) {
     // 제목만 같고 가수가 다른 후보(동명이곡): 재생시간이 맞고, 일본 곡이면 후보도 일본 곡이어야 한다
     const canCheckDuration = targetDuration > 0 && candidate.duration > 0;
-    const durationOk = !canCheckDuration || durationMatchScore(candidate.duration, targetDuration) >= 0.85;
+    // 음원 길이를 정확히 주는 출처는 엄격하게(영어 한 단어 제목의 다른 가수 곡이 ±15% 안에 흔히 든다 — 실측: パーフェクション →
+    // Run-D.M.C. "Perfection"). 알송은 마지막 줄 시각이라 느슨하게 둔다
+    const exactLength = candidate.source !== 'alsong';
+    const durationOk = !canCheckDuration || (exactLength
+      ? Math.abs(candidate.duration - targetDuration) <= 2500
+      : durationMatchScore(candidate.duration, targetDuration) >= 0.85);
     const scriptOk = !queries.expectJapanese || candidateIsJapanese(candidate);
-    accepted = durationOk && scriptOk;
+    // 영문 제목("wandering"·"Overture")은 같은 이름의 다른 곡이 흔하다 — 알송처럼 음원 길이를 모르는 출처에서, 양쪽 가수가
+    // 모두 영문인데도 서로 다르면 다른 곡이다
+    const latin = (t) => /[a-z]/i.test(t) && !/[^\u0000-\u024f]/.test(t);
+    const otherLatinArtist = !exactLength && latin(String(candidate.title)) && latin(String(candidate.artist)) && (queries.artists || []).some(latin);
+    accepted = durationOk && scriptOk && !otherLatinArtist;
+  }
+  // 가수 칸이 빈 등록본은 제목이 길고 정확히 같을 때만 — 우연히 같기 어려운 제목("glory MAX -나의 최대치로 너와 함께할게-")
+  if (!accepted && unknownArtist && primary === 1) {
+    const longest = Math.max(0, ...(queries.primaryTitles || queries.titles).map(normalizeMatch)
+      .filter((t) => candidateTitleVariants(candidate).some((v) => normalizeMatch(v) === t)).map((t) => t.length));
+    accepted = longest >= 10 && (!queries.expectJapanese || !(candidate.lines || []).length || candidateIsJapanese(candidate));
   }
   return { title, artist, raw, accepted };
 }
@@ -550,7 +638,11 @@ function bestMatchScore(value, queries) {
 function artistMatchScore(value, queries) {
   const text = bestMatchScore(value, queries);
   if (text > 0 || !value) return text;
-  return (queries || []).some((q) => phoneticArtistMatch(value, q)) ? 0.5 : 0;
+  // 여러 명이면 이름마다 따로도 본다("권기백, ANDY PLAGER" ↔ "Kwon Ki Baek")
+  const names = [value, ...String(value).split(/\s*[,、&＆;／\/×]\s*/).filter(Boolean)];
+  const each = names.length > 2 ? names.slice(1).reduce((best, name) => Math.max(best, bestMatchScore(name, queries)), 0) : 0;
+  if (each >= 1) return 0.75;
+  return names.some((name) => (queries || []).some((q) => phoneticArtistMatch(name, q))) ? 0.5 : 0;
 }
 
 function markLyricLanguage(candidate, fallbackNotice = false) {
@@ -765,8 +857,8 @@ async function fetchNeteaseCandidates(queries, targetDuration = 0) {
     if (keywords.length >= 3) break;
   }
   const songs = new Map();
-  const lists = await mapLimit(keywords, 3, (k) => fetchJson(`https://music.163.com/api/search/get?s=${encodeURIComponent(k)}&type=1&limit=10`, NETEASE_HEADERS));
-  for (const json of lists) {
+  const search = (k) => fetchJson(`https://music.163.com/api/search/get?s=${encodeURIComponent(k)}&type=1&limit=10`, NETEASE_HEADERS);
+  const take = (json) => {
     for (const song of (json && json.result && json.result.songs) || []) {
       if (songs.has(song.id)) continue;
       songs.set(song.id, {
@@ -781,10 +873,12 @@ async function fetchNeteaseCandidates(queries, targetDuration = 0) {
         altTitles: [...(song.alias || []), ...(song.transNames || [])].filter(Boolean),
       });
     }
-  }
-  const picked = rankLyricCandidates([...songs.values()], queries, targetDuration)
-    .filter((c) => c.match.accepted)
-    .slice(0, 3);
+  };
+  (await mapLimit(keywords, 3, search)).forEach(take);
+  const accepted = () => rankLyricCandidates([...songs.values()], queries, targetDuration).filter((c) => c.match.accepted);
+  // 가수 이름을 붙이면 결과가 없는 곡이 있다 — 채택할 곡이 없을 때만 제목 단독으로 한 번 더
+  if (!accepted().length) for (const json of await mapLimit(titleKeywords(queries, keywords), 2, search)) take(json);
+  const picked = accepted().slice(0, 3);
   const resolved = await mapLimit(picked, 3, async (song) => {
     const body = await neteaseLyricLines(song.id);
     if (!body) return null;
@@ -823,8 +917,13 @@ function stripLrcHeader(lines, title) {
   });
 }
 
-// 검색 키워드: 가수가 있는 조합 앞의 2개 ("가수 곡명")
-function artistKeywords(queries, max = 2) {
+// 제목 단독 검색어(이미 쓴 것 제외) 앞의 2개
+function titleKeywords(queries, used, max = 2) {
+  return [...new Set((queries.primaryTitles || queries.titles).filter((t) => normalizeMatch(t).length >= 2))].filter((t) => !used.includes(t)).slice(0, max);
+}
+
+// 검색 키워드: 가수가 있는 조합 앞의 3개 ("가수 곡명")
+function artistKeywords(queries, max = 3) {
   const out = [];
   for (const pair of queries.pairs) {
     const k = `${pair.artist || ''} ${pair.title}`.trim();
@@ -855,12 +954,17 @@ function lrcBody(text, title) {
 
 async function fetchKugouCandidates(queries, targetDuration = 0) {
   const songs = new Map();
-  const lists = await mapLimit(artistKeywords(queries), 2, (k) => fetchJson(`http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=${encodeURIComponent(k)}&page=1&pagesize=10&showtype=1`));
-  for (const json of lists) {
+  const search = (k) => fetchJson(`http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=${encodeURIComponent(k)}&page=1&pagesize=10&showtype=1`);
+  const take = (json) => {
     for (const s of (json && json.data && json.data.info) || []) {
       if (!s.hash || songs.has(s.hash)) continue;
       songs.set(s.hash, lyricCandidate('kugou', { id: `${s.hash}`, title: s.songname, artist: s.singername, album: s.album_name, duration: (Number(s.duration) || 0) * 1000 }));
     }
+  };
+  const keywords = artistKeywords(queries);
+  (await mapLimit(keywords, 3, search)).forEach(take);
+  if (!rankLyricCandidates([...songs.values()], queries, targetDuration).some((c) => c.match.accepted)) {
+    (await mapLimit(titleKeywords(queries, keywords), 2, search)).forEach(take);
   }
   return pickAndResolve('kugou', [...songs.values()], queries, targetDuration, (song) => kugouLyricLines(song.id, song.duration, song.title));
 }
@@ -923,7 +1027,8 @@ async function resolveAlsongCandidates(queries, targetDuration) {
   // 최대 100건이 오므로 가사 본문을 받기 전에 메타(제목/아티스트 일치)로 먼저 추려 16건만 조회한다
   const metadata = rankLyricCandidates(await fetchAlsongCandidates(queries), queries, 0).slice(0, 16);
   const resolved = (await Promise.all(metadata.map((candidate) => resolveLyricCandidate(candidate)))).filter(Boolean);
-  return rankLyricCandidates(resolved, queries, targetDuration);
+  // 몇 줄짜리 등록본("." 두 줄, 제목 한 줄)은 가사가 아니다
+  return rankLyricCandidates(resolved.filter((c) => c.lines.filter((l) => normalizeMatch(l.text)).length >= 4), queries, targetDuration);
 }
 
 // 채택된 후보들은 같은 곡의 중복 등록본이다 — 고른 가사의 제목이 원어라도, 그중 한글 제목 등록본이 있으면
@@ -955,7 +1060,7 @@ function preferKoreanLabel(chosen, accepted, queries) {
 function buildCardQueries(card) {
   const titles = nameVariants(stripFeat(stripTitleNoise(card.title))).slice(0, 3);
   const artistParts = String(card.artist || '')
-    .split(/\s*[,&、×]\s*|\s+(?:feat\.?|ft\.?|x|with)\s+/i)
+    .split(/\s*[,&、×]\s*|\s+[\/／]\s+|\s+(?:feat\.?|ft\.?|x|with)\s+/i)
     .map((a) => a.trim())
     .filter(Boolean);
   const artists = [...new Set(artistParts.flatMap((a) => nameVariants(primaryArtist(a))))].slice(0, 4);
@@ -969,9 +1074,13 @@ function buildCardQueries(card) {
 }
 
 // 두 검색어 묶음 합치기. cardFirst면 동명이곡 판정 기준 제목을 앞쪽(카드)으로만 둔다.
+// 검색어는 번갈아 놓는다 — 출처마다 앞의 2~4개만 검색하므로 뒤에 붙이면 둘째 묶음(원어 제목 등)이 한 번도 검색되지 않는다
+// (실측: "킬리피쉬 걸 - 카아이 유키"의 원제 キリフィッシュガール는 NetEase·Kugou·LRCLIB 모두에 있는데 못 찾았다)
 function mergeQueries(first, second, cardFirst = true) {
   const seen = new Set();
-  const pairs = [...first.pairs, ...second.pairs].filter((p) => {
+  const mixed = [];
+  for (let i = 0; i < Math.max(first.pairs.length, second.pairs.length); i += 1) mixed.push(first.pairs[i], second.pairs[i]);
+  const pairs = mixed.filter(Boolean).filter((p) => {
     const key = `${p.title}\u0000${p.artist}`.toLowerCase();
     if (seen.has(key)) return false;
     seen.add(key);
@@ -1041,7 +1150,13 @@ async function findLyricsCandidates(title, artist, targetDuration, opts = {}) {
   // 쓰여 "Doomer - 도쿄 마나카"라는 다른 곡 가사가 '제목 일치'로 채택됐다)
   if (card && !String(card.artist || '').trim()) card = null;
   if (!card || !card.title) card = cardFromDescription(await withTimeout(opts.description, 300)) || card;
-  let queries = card && card.title ? mergeQueries(buildCardQueries(card), videoQueries) : videoQueries;
+  let queries = videoQueries;
+  if (card && card.title) {
+    let cardQueries = buildCardQueries(card);
+    // 카드 제목이 영상 제목 꼴("【MV】クソデッカ★オーディエンサー / 夏色花梨＆小春六花")이면 똑같이 풀어서 쓴다
+    if (/\s[\/／|]\s|[【「『]/.test(card.title)) cardQueries = mergeQueries(buildLyricQueries(card.title, card.artist), cardQueries, false);
+    queries = mergeQueries(cardQueries, videoQueries);
+  }
   // 설명란 타임라인(모음 영상의 트랙리스트) — 적힌 시각이 곧 싱크다. 다른 출처·자동 싱크 없이 바로 쓴다
   if (!opts.textOnly) {
     const timeline = extractDescriptionTimeline(await withTimeout(opts.description, 1500));
@@ -1054,6 +1169,9 @@ async function findLyricsCandidates(title, artist, targetDuration, opts = {}) {
   const identities = (await withTimeout(identifySong(queries, targetDuration), 1500)) || [];
   for (const id of identities) {
     const idq = buildCardQueries(id);
+    // 일본 스토어는 영미 가수 이름도 가타카나로 준다("Clipse" → クリプス) — 곡명에 가나가 있을 때만 일본 곡으로 본다
+    // (예전엔 가수 이름만으로 일본 곡이 되어, 가나가 없는 영어 가사를 모두 버렸다)
+    idq.expectJapanese = hasKana(id.title);
     const merged = mergeQueries(queries, idq, false);
     // 원어 곡명 조합을 둘째 자리로 — 출처마다 앞쪽 몇 조합만 검색하므로 뒤에 붙이면 잘린다
     merged.pairs = [queries.pairs[0], ...idq.pairs.slice(0, 2), ...merged.pairs.slice(1)].filter((p, i, arr) => p && arr.findIndex((x) => x && x.title === p.title && x.artist === p.artist) === i);
@@ -1088,8 +1206,9 @@ async function findLyricsCandidates(title, artist, targetDuration, opts = {}) {
 
   // 보조 출처는 처음부터 병렬로 — 단 알송에서 ①이 먼저 나오면 결과를 쓰지 않는다
   const refsPromise = Promise.all([
-    fetchLrclibCandidates(queries, targetDuration),
-    fetchNeteaseCandidates(queries, targetDuration),
+    // 한 출처의 오류가 나머지 결과까지 버리게 하지 않는다
+    fetchLrclibCandidates(queries, targetDuration).catch(() => []),
+    fetchNeteaseCandidates(queries, targetDuration).catch(() => []),
     fetchBugsCandidates(queries, strictAccept).then((list) => list.map(asCandidate)).catch(() => []),
     fetchKugouCandidates(queries, targetDuration).catch(() => []),
   ]).then(([lrclib, netease, bugs, kugou]) => rankLyricCandidates([...lrclib, ...netease, ...bugs, ...kugou].filter(langOk), queries, targetDuration)
@@ -1262,10 +1381,14 @@ async function fetchLyricsByRef(ref, opts = {}) {
 }
 
 function lyricFailureCount() {
-  return lyricRequestFailures;
+  return lyricRequestFailures + sourceFailureCount();
 }
 
+// 검색 방식의 판 — 찾는 능력이 달라지면 올린다. 저장된 '못 찾음'은 이 판의 것만 믿는다(persist.js)
+const LYRIC_SEARCH_VERSION = 2;
+
 module.exports = {
+  LYRIC_SEARCH_VERSION,
   fetchKugouCandidates,
   fetchLyricsByRef,
   parsePlainLyrics,
